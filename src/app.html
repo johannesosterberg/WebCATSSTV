@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<!--
+  WebCATSSTV: Bilder über Funk empfangen und senden, mit Steuerung des Funkgeräts über USB
+  Copyright (C) 2026-2027 Johannes Osterberg, DN9ABC. Programmiert mit Claude Code (Claude Opus 5.6).
+  Dieses Programm ist freie Software unter der GNU General Public License, Version 3 oder neuer. Ohne jede Gewähr.
+  Lizenztext: LICENSE im Hauptordner oder https://www.gnu.org/licenses/gpl-3.0.html
+
+  Quellen
+  - CAT-Befehle: Yaesu, "FTX-1 CAT Operation Reference Manual" (2507-B), ergänzt um Antworten eines echten Geräts.
+  - SSTV-Zeiten: "Dayton Paper", JL Barber N7CXI; für Martin, Scottie und Robot abgeglichen mit https://github.com/colaclanth/sstv
+  - Bilderzeuger und Decoder: von der KI für diese App geschrieben. Decoder geprüft mit Aufnahmen aus
+    https://github.com/dawsonjon/PicoSSTV  https://github.com/rimio/libsstv  https://github.com/davidhoness/sstv_decoder
+  - Frequenzen: Bandpläne der IARU Region 1, 2 m und 70 cm aus dem VHF Handbook 10.03.  https://www.iaru-r1.org/reference/band-plans/
+  - SWR-Umrechnung (fünf Stützwerte): Hamlib, rigs/yaesu/ftx1/ftx1.h, Terrell Deppe KJ5HST, LGPL 2.1 oder neuer.
+    https://github.com/Hamlib/Hamlib/blob/master/rigs/yaesu/ftx1/ftx1.h
+  - Andere Funkgeräte: Befehle und Umrechnungen nach Hamlib (LGPL 2.1 oder neuer, https://github.com/Hamlib/Hamlib), Menünummern nach den
+    Handbüchern der Hersteller und wfview (https://wfview.org/). An echten Geräten nicht getestet.
+
+  Privates Projekt, keine Verbindung zu den Herstellern der Funkgeräte. Nutzung auf eigene Gefahr. Ich hafte nicht für Schäden, die durch die Nutzung dieser App entstehen, zum Beispiel an Funkgerät, Endstufe, Antenne oder Computer. Das gilt nicht bei Vorsatz oder grober Fahrlässigkeit und nicht, soweit das Gesetz eine Haftung zwingend vorschreibt.
+-->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebCATSSTV</title>
+<style>
+:root{color-scheme:dark;--bg:#1b1e20;--panel:#25292c;--well:#101213;--line:#3a4045;--text:#eceae4;--dim:#a3a9ab;--acc:#f0b45a;--acc-ink:#241803;--tx:#e5483b;--ok:#7cc48a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,sans-serif}
+main,header,footer{max-width:1400px;margin:auto;padding:0 16px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:14px;padding-bottom:12px}
+h1{font-size:18px;margin:0 auto 0 0;font-weight:650}h2{font-size:14px;margin:0 0 10px;font-weight:600;color:var(--dim)}
+button,select,input[type=text]{font:inherit;color:var(--text);background:#30363a;border:1px solid var(--line);border-radius:6px;padding:7px 11px;min-height:36px;min-width:0}
+button{cursor:pointer}button:hover:not(:disabled){background:#3a4146}button.on{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+button:disabled,input:disabled,select:disabled{opacity:.4;cursor:not-allowed}:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input[type=range]{accent-color:var(--acc)}
+#status{font-size:14px;color:var(--dim)}#status.ok{color:var(--ok)}#status.bad{color:#ff9c91}#rigSel{field-sizing:content;max-width:172px;text-overflow:ellipsis}
+#msg{background:#40302a;border:1px solid #7d5140;border-radius:6px;padding:10px 12px;margin-bottom:12px;white-space:pre-line}
+.msgx{max-width:1368px;margin:0 auto 12px;padding:10px 14px;border-radius:8px;background:#4a3a17;color:#ffe9c4;font-size:14px}
+.ear{display:inline-flex;gap:8px;align-items:center}.ear input{width:110px}
+.panel{background:var(--panel);border-radius:10px;padding:14px;min-width:0}.panel+.panel{margin-top:12px}
+.hint{font-size:13px;color:var(--dim);margin:8px 0 0;max-width:75ch}.hint:empty{display:none}
+.btns,.bar1{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.bar1{gap:8px 14px;font-size:14px;color:var(--dim)}
+#fNow{font-size:22px;color:var(--text);font-variant-numeric:tabular-nums}.bar1 form{display:flex;gap:6px}#fIn{width:120px}
+/* Funkgerät: links Band und Frequenz, rechts Leistung, Sendet und SWR. Für den Hinweis ist der Platz fest eingeplant, damit darunter nichts rutscht. */
+.geraet{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:12px 32px;align-items:start}.geraet .bar1+.bar1{margin-top:8px}#fHint{color:#ffcf8a;font-size:13px;line-height:18px;min-height:18px;margin-top:6px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0;align-items:start}.cols>*{min-width:0;margin:0!important}.low{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 24px;align-items:start}.low>*{min-width:0;margin:0!important}
+.pic{position:relative;background:var(--well);border-radius:6px;overflow:hidden;display:grid;place-items:center;height:clamp(240px,min(34vw,44vh),470px)}
+.pic canvas{display:block;width:100%;height:100%;object-fit:contain;min-height:0}#svEmpty{color:var(--dim);font-size:14px;text-align:center;padding:20px;max-width:44ch}
+.prog{height:4px;background:var(--well);border-radius:2px;overflow:hidden;margin-top:6px}.prog b{display:block;height:100%;width:0;background:var(--ok)}
+#svState{font-size:15px;min-height:22px;font-variant-numeric:tabular-nums}.head{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-bottom:10px}.head h2{margin:0}
+.man{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:var(--dim)}
+#edBox.drop{outline:3px dashed var(--acc);outline-offset:-3px}#edPic{touch-action:none;cursor:grab}#edProg{position:absolute;left:0;right:0;top:0;height:0;border-bottom:2px solid var(--tx);background:rgba(229,72,59,.22);pointer-events:none}
+#tpls button[aria-pressed=true]{border-color:var(--acc);background:#4a3a20}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.f3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-top:10px}.f2 label,.f3 label,.full{font-size:14px;display:block}.f2 input,.f2 select,.f3 input,.f3 select,.full select,.full input{width:100%;display:block;margin-top:4px}.f2,.f3{align-items:end}
+.full output,.sl output{float:right;color:var(--dim);font-variant-numeric:tabular-nums}.sl label{font-size:14px;display:block}.sl input{width:100%;display:block;margin-top:4px}
+#myCall,#dxCall{text-transform:uppercase}.loc{display:flex;gap:6px;margin-top:4px}.loc input{margin-top:0!important;flex:1;text-transform:uppercase}.loc input::placeholder{text-transform:none}#gridGo{padding:0;width:40px;flex:none;display:grid;place-items:center}
+.arm{display:flex;gap:8px;align-items:center;min-height:36px;margin-top:10px}.arm input{width:20px;height:20px;accent-color:var(--tx)}.arm #ftAuto{accent-color:var(--acc)}
+#txGo{width:100%;min-height:48px;font-size:16px;font-weight:650;margin-top:8px}#txGo.frei{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}#txGo.live{background:var(--tx);border-color:var(--tx);color:#fff}#txInfo{min-height:22px;margin-top:8px;font-size:14px;font-variant-numeric:tabular-nums}
+.meter{display:grid;grid-template-columns:84px 1fr 62px;gap:8px;align-items:center;font-size:13px;color:var(--dim);margin-top:5px;font-variant-numeric:tabular-nums}.bar{height:9px;background:#2a2e31;border-radius:2px;overflow:hidden}.bar b{display:block;height:100%;width:0;background:var(--tx);transition:width .12s linear}
+.step{padding:10px 0;border-bottom:1px solid var(--line)}.step:first-of-type{padding-top:0}.step:last-of-type{border:0;padding-bottom:0}
+#wfBox{position:relative;margin-top:12px}#wfBox canvas{display:block;width:100%;background:var(--well)}#wfSpec{height:50px}#wfFall{height:110px}#wfMark span{position:absolute;top:0;height:160px;border-left:1px dashed rgba(236,234,228,.55);padding-left:5px;font-size:12px;color:var(--text);text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
+#pics{max-height:640px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}#pics figure{margin:0;min-width:0}#pics img{display:block;width:100%;aspect-ratio:5/4;object-fit:contain;background:var(--well);border-radius:6px}#pics figcaption{font-size:13px;color:var(--dim);margin:6px 0;font-variant-numeric:tabular-nums}#pics figcaption span{display:block}#pics .act{display:flex;flex-wrap:wrap;gap:6px}#pics .act button{font-size:13px;padding:5px 9px;min-height:32px}
+#ftLog{font:13px/1.6 ui-monospace,Menlo,monospace;max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}#ftLog .x{min-height:0;padding:0 7px;background:none;border:0;color:var(--dim)}
+#ftHelp{margin-bottom:12px}#ftHelp+.panel{margin-top:0}#ftHelp ol{margin:0;padding-left:22px;max-width:75ch}#ftHelp li{margin:5px 0}#ftCheck{list-style:none;padding:0!important;margin:0;font-size:14px}#ftCheck .good{color:var(--ok)}#ftCheck .bad{color:#ff9c91}
+button.q{min-height:0;width:22px;height:22px;padding:0;margin:0 0 0 6px;border-radius:50%;font-size:13px;line-height:1;color:var(--dim);vertical-align:middle;position:relative}.bar1 button.q,.man button.q{margin-right:8px}button.q::after{content:"";position:absolute;inset:-6px}button.q[aria-expanded=true]{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+#tip{position:absolute;z-index:9;max-width:min(320px,calc(100vw - 24px));background:#f3efe6;color:#1c1f21;border-radius:8px;padding:10px 13px;font-size:14px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.45)}#tip b{display:block;margin-bottom:2px}
+footer{padding-top:20px;padding-bottom:24px;font-size:13px;color:var(--dim);text-align:center}#haftung{max-width:720px;margin:8px auto 0;line-height:1.5}footer details{margin-top:10px}summary{cursor:pointer}footer ul{max-width:720px;margin:10px auto 0;padding-left:20px;text-align:left;line-height:1.5}footer li{margin-bottom:6px}footer a{color:var(--acc)}
+@media(max-width:1000px){.low{grid-template-columns:1fr 1fr}.geraet{grid-template-columns:minmax(0,1fr)}}@media(max-width:800px){.cols,.low{grid-template-columns:minmax(0,1fr)}.pic{height:auto;aspect-ratio:5/4}}@media(max-width:480px){.f3{grid-template-columns:1fr 1fr}.f3 label:first-child{grid-column:1/-1}}
+@media(prefers-reduced-motion:reduce){.bar b{transition:none}}
+.opts .arm{margin:0}.opts .arm input{accent-color:var(--acc)}.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px 28px;align-items:start}
+/*@@gemeinsam/symbole.css@@*/
+</style>
+</head>
+<body>
+<header>
+  <h1>WebCATSSTV</h1>
+<!--@@gemeinsam/kopf-funkgeraet.html@@-->
+  <button id="ftHelpGo" aria-expanded="false" aria-controls="ftHelp">FTX-1 einrichten</button>
+<!--@@gemeinsam/kopf-sprache-lautstaerke.html@@-->
+</header>
+<!--@@gemeinsam/hinweis-ungetestet.html@@-->
+<main>
+  <div id="msg" role="alert" hidden></div>
+  <section class="panel" id="ftHelp" hidden>
+    <h2>FTX-1 für SSTV einrichten</h2><p class="hint" id="rigHint" hidden></p>
+    <ol>
+      <li>FTX-1 einschalten<span class="fx"> (MAIN-Firmware ab 1.08)</span> und per USB-Kabel mit dem Computer verbinden.</li>
+      <li>Oben „Verbinden“ wählen. Oft erscheinen zwei Anschlüsse; antwortet der eine nicht, nimm den anderen. Das Gerät erkennt die App selbst.</li>
+      <li>„Empfang starten“, das Mikrofon erlauben und als Eingang das USB-Audiogerät des FTX-1 wählen.</li>
+      <li>Hier die Einstellungen ans Funkgerät schicken:<div class="btns" style="margin:8px 0"><button id="ftSet">SSTV-Einstellungen senden</button></div><ul id="ftCheck"></ul></li>
+      <li>Unter „Senden an“ den USB-Ausgang des FTX-1 wählen, meist „USB Audio Device“.</li>
+      <li>Sendeleistung moderat einstellen, denn ein Bild sendet mehrere Minuten mit voller Leistung durch.</li>
+      <li>Beim ersten Senden pegelt die App den Ton automatisch ein, außer in FM.</li>
+    </ol>
+  </section>
+  <section class="panel geraet">
+    <div>
+      <div class="bar1"><label>Band <select id="ftBand"></select></label><button id="bandGo" disabled>Einstellen</button><span><span id="fNow">–</span> <span id="fMode"></span></span></div>
+      <div class="bar1"><span class="btns"><button id="fDn" aria-label="1 kHz tiefer" disabled>− 1 kHz</button><button id="fUp" aria-label="1 kHz höher" disabled>+ 1 kHz</button></span>
+        <form id="fForm"><input type="text" id="fIn" inputmode="decimal" placeholder="z. B. 14,233" aria-label="Frequenz in MHz" disabled><button id="fSet" disabled>Setzen</button></form></div>
+      <div id="fHint" role="status"></div>
+    </div>
+    <div><div class="sl" id="pwF"></div><div id="mPo"></div></div>
+  </section>
+  <div class="cols">
+    <div>
+    <section class="panel">
+      <div class="head"><h2>Empfang</h2><button id="wfGo" class="on">Empfang starten</button></div>
+      <div class="pic"><div id="svEmpty">Hier baut sich das nächste Bild auf. Die App erkennt den Anfang und das Verfahren von selbst.</div><canvas id="svPic" hidden role="img" aria-label="Empfangenes Bild"></canvas></div>
+      <div class="prog" aria-hidden="true"><b id="svProg"></b></div>
+      <div id="svState" role="status" style="margin-top:8px">Empfang ist aus.</div>
+      <div class="man"><label>Von Hand <select id="svMan"></select></label><button id="svManGo" disabled>Jetzt starten</button></div>
+      <div id="wfBox" hidden><canvas id="wfSpec" width="1024" height="50"></canvas><canvas id="wfFall" width="1024" height="110" role="img" aria-label="Wasserfall des Empfangstons"></canvas><div id="wfMark"></div></div>
+    </section>
+    <section class="panel"><h2>Empfangene Bilder (<span id="picCount">0</span>)</h2><p class="hint" id="picNone" style="margin:0">Noch keine Bilder. Empfangene Bilder landen automatisch hier und bleiben in diesem Browser gespeichert.</p><div id="pics"></div></section>
+    </div>
+    <section class="panel">
+      <div class="head"><h2>Mein Bild</h2><div class="btns"><button id="edOpen">Foto wählen</button><button id="edClear" disabled>Foto entfernen</button><button id="edNoIn" hidden>Empfangenes Bild entfernen</button><input type="file" id="edFile" accept="image/*" hidden></div></div>
+      <div class="pic" id="edBox"><canvas id="edPic" tabindex="0" role="img" aria-label="Vorschau des Bildes, das gesendet wird. Mit den Pfeiltasten verschiebst du das Foto."></canvas><div id="edProg" hidden></div></div>
+      <p class="hint">Du kannst ein Foto auch hierher ziehen oder einfügen. Mit der Maus verschiebst du den Ausschnitt.</p>
+      <div class="f2"><label>Verfahren<select id="txMode"></select></label><label>Foto vergrößern<input type="range" id="edZoom" min="1" max="4" step="0.02" value="1" disabled></label></div>
+      <div class="btns" id="tpls" style="margin-top:12px" role="group" aria-label="Textvorlagen"><button data-t="cq">CQ rufen</button><button data-t="ans">Antwort</button><button data-t="ende">73, Ende</button><button data-t="leer">Nur Rufzeichen</button></div>
+      <div class="f2"><label>Text oben<input type="text" id="edTop" maxlength="40" autocomplete="off" spellcheck="false"></label><label>Text unten<input type="text" id="edBot" maxlength="40" autocomplete="off" spellcheck="false"></label></div>
+      <div class="f3"><label>Gegenstation<input type="text" id="dxCall" maxlength="12" autocomplete="off" spellcheck="false"></label><label>Rapport<input type="text" id="dxRst" maxlength="3" value="595" inputmode="numeric" autocomplete="off"></label><label>Textfarbe<select id="edCol"><option value="#ffffff">Weiß</option><option value="#ffe94a">Gelb</option><option value="#ff5a4a">Rot</option><option value="#000000">Schwarz</option></select></label></div>
+      <label class="arm"><input type="checkbox" id="arm" disabled> Senden freigeben</label>
+      <button id="txGo">Bild senden</button>
+      <div id="txInfo" role="status"></div>
+      <button id="edSave" style="margin-top:4px">Mein Bild speichern</button>
+    </section>
+  </div>
+  <div class="low">
+    <div>
+    <section class="panel"><h2>Meine Station</h2>
+      <div class="f2" style="margin-top:0"><label>Mein Rufzeichen<input type="text" id="myCall" autocomplete="off" spellcheck="false"></label><div><label for="myGrid">Mein Feld</label><div class="loc"><input type="text" id="myGrid" autocomplete="off" spellcheck="false" placeholder="z. B. JO62"><button type="button" id="gridGo" title="Per Standort ermitteln" aria-label="Mein Feld per Standort ermitteln"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg></button></div></div></div><p class="hint" id="gridInfo" role="status"></p></section>
+    <section class="panel"><h2>Log (<span id="ftCount">0</span>)</h2>
+      <div class="btns"><label style="font-size:14px">Rapport von der Gegenstation <input type="text" id="dxRr" maxlength="3" inputmode="numeric" autocomplete="off" style="width:64px"></label><button id="logGo">QSO ins Log</button></div><p class="hint" id="logInfo" role="status"></p><div id="ftLog" style="margin-top:8px"></div><div class="btns" style="margin-top:8px"><button id="ftAdif">ADIF speichern</button><button id="ftLad" class="sy-laden">ADIF laden</button></div><input type="file" id="ftDatei" accept=".adi,.adif" hidden><p class="hint" id="ftLadInfo" role="status"></p></section>
+    </div>
+    <section class="panel"><h2>Sendesignal</h2>
+      <div class="step"><label class="full">Tonpegel zum Funkgerät <output id="ftLvlOut"></output><input type="range" id="ftLvl" min="0.5" step="0.5" max="100" value="20"></label>
+        <label class="arm" style="margin:4px 0 0"><input type="checkbox" id="ftAuto"> Automatisch einpegeln</label><div id="mAlc"></div><p class="hint" id="ftAutoInfo" role="status"></p></div>
+      <p class="hint">Die Anzeige ist nur während des Sendens aktiv. Bleib dabei am Gerät.</p></section>
+    <div>
+    <section class="panel"><h2>Audiogeräte</h2>
+      <label class="full">Empfang von<select id="wfDev" disabled><option>Erst „Empfang starten“</option></select></label>
+      <label class="full" style="margin-top:10px">Senden an<select id="ftOut"><option value="">Erst „Empfang starten“</option></select></label>
+      <div class="btns" style="margin-top:8px"><button id="ftOutGo">Ausgänge neu suchen</button></div><p class="hint" id="ftOutInfo" role="status"></p></section>
+    <section class="panel"><h2>Schnellwahl</h2><div class="btns"><button id="qTalk">Sprechen</button><button id="qSstv">SSTV</button><button id="qBack">Stand vor SSTV wiederherstellen</button></div><p class="hint" id="qInfo" role="status"></p></section>
+    </div>
+  </div>
+  <section class="panel" id="more"><h2>Weitere Einstellungen</h2><div class="opts"><div><label class="arm"><input type="checkbox" id="wakeOn" checked> Computer beim Empfang wach halten</label></div><div><button id="dimGo" aria-pressed="false" title="Bildschirm am Funkgerät dunkel oder wieder hell stellen" disabled>Display dunkel</button><p class="hint">Stellt nur den Bildschirm am Funkgerät auf die kleinste Helligkeit, die LEDs bleiben an. Beim Trennen kommt deine Helligkeit zurück.</p></div></div></section>
+</main>
+<footer>© 2026–2027 Johannes Osterberg, DN9ABC
+<!--@@gemeinsam/hinweis-haftung.html@@-->
+<details><summary>Quellen und Lizenzen</summary><ul>
+<li><b>Entstehung:</b> Idee und Test von Johannes Osterberg, DN9ABC. Programmiert mit Claude Code (Claude Opus 5.6).</li>
+<!--@@gemeinsam/hinweis-quelle-steuerung.html@@-->
+<li><b>SSTV:</b> Bilderzeuger und Decoder von der KI für diese App geschrieben, Zeiten nach dem <a href="https://www.darc.de/fileadmin/filemounts/distrikte/q/ortsverbaende/01/images/SSTV/Dayton_Paper.pdf" target="_blank" rel="noopener">Dayton Paper</a> von JL Barber N7CXI. Decoder geprüft mit Aufnahmen aus <a href="https://github.com/dawsonjon/PicoSSTV" target="_blank" rel="noopener">PicoSSTV</a>, <a href="https://github.com/rimio/libsstv" target="_blank" rel="noopener">libsstv</a> und <a href="https://github.com/davidhoness/sstv_decoder" target="_blank" rel="noopener">sstv_decoder</a>.</li>
+<li><b>Frequenzen:</b> Bandpläne der <a href="https://www.iaru-r1.org/reference/band-plans/" target="_blank" rel="noopener">IARU Region 1</a>. In Deutschland gelten zusätzlich eigene Regeln.</li>
+<li><b>SWR-Umrechnung:</b> Stützwerte aus <a href="https://github.com/Hamlib/Hamlib/blob/master/rigs/yaesu/ftx1/ftx1.h" target="_blank" rel="noopener">Hamlib</a>, Datei von Terrell Deppe KJ5HST, LGPL 2.1 oder neuer.</li>
+<!--@@gemeinsam/hinweis-lizenz.html@@-->
+<!--quelltext-->
+<li>Privates Projekt ohne Verbindung zu den Herstellern. Ohne Gewähr, Senden auf eigene Verantwortung.</li></ul></details></footer>
+<div id="tip" role="status" hidden></div>
+<script>
+'use strict';
+const APP='SSTV',PROG='WebCATSSTV',TAKT={oft:['FA;','MD0;','TX;'],selten:['AG0;','PC;','ST;','FT;','SH0;'],senden:['TX;','RM5;','RM6;','RM4;','RI0;','FA;']};
+/*@@sstv-decoder.js@@*/
+/*@@gemeinsam/helfer.js@@*/
+/*@@gemeinsam/sprache.js@@*/
+/*@@gemeinsam/funkgeraete.js@@*/
+/*@@gemeinsam/cat-befehle.js@@*/
+/*@@sstv-oberflaeche.js@@*/
+</script>
+</body>
+</html>

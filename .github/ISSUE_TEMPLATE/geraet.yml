@@ -1,0 +1,32 @@
+name: Funkgerät getestet / Radio tested
+description: Rückmeldung zu einem Gerät, auch wenn alles klappt / Feedback on a radio, even if everything works
+title: "Gerät: "
+labels: ["funkgeraet"]
+body:
+  - type: input
+    id: geraet
+    attributes:
+      label: Funkgerät und Firmware / Radio and firmware
+      placeholder: IC-7300, 1.42
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Betriebssystem und Browser / Operating system and browser
+      placeholder: macOS 27, Chrome 143
+  - type: checkboxes
+    id: klappt
+    attributes:
+      label: Was klappt? / What works?
+      options:
+        - label: Verbinden / Connect
+        - label: Frequenz und Betriebsart / Frequency and mode
+        - label: Einrichten für Digitalbetrieb / Set up for digital operation
+        - label: Stand wiederherstellen / Restore previous state
+        - label: Bild empfangen / Picture received
+        - label: Senden (zuerst an einer Kunstantenne) / Transmitting (dummy load first)
+  - type: textarea
+    id: rest
+    attributes:
+      label: Was klappt nicht, und was steht in der Meldung? / What does not work, and what does the message say?

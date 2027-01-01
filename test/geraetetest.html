@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Gerätetest von WebCATSSTV</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;margin:24px;max-width:1000px}table{border-collapse:collapse}td,th{text-align:left;padding:3px 12px 3px 0;vertical-align:top}.gut{color:#1a7f37}.schlecht{color:#c0261b;font-weight:600}</style></head>
+<body><h1>Gerätetest von WebCATSSTV</h1><p>Prüft die Übersetzung der Befehle mit nachgebildeten Funkgeräten. Es wird nichts gesendet und kein echtes Gerät angesprochen.</p><p id="fazit">Läuft …</p><table id="tab"></table>
+<select id="rigSel" hidden></select>
+<!-- Platzhalter für die Teile der Apps, die hier nicht gebraucht werden -->
+<script>const L10N={german:f=>f()},st={},SETUP=[['DATA-U','MD0C;','MD0;',()=>st.MD0==='C'],['Senden auf MAIN','FT0;','FT;',()=>st.FT==='0'],['Split aus','ST0;','ST;',()=>st.ST==='0']],SNAP=[];let link=null,antwort=()=>{};function lost(){}
+let rbuf='';function onData(t){rbuf+=t;let i;while((i=rbuf.indexOf(';'))>=0){antwort(rbuf.slice(0,i));rbuf=rbuf.slice(i+1)}}</script>
+<script src="../src/gemeinsam/helfer.js"></script><script src="../src/gemeinsam/geraete-tabelle.js"></script><script src="../src/gemeinsam/geraet-yaesu.js"></script><script src="../src/gemeinsam/geraet-icom.js"></script><script src="../src/gemeinsam/geraet-kenwood.js"></script><script src="../src/gemeinsam/verbindung.js"></script><script src="nachgebildete-geraete.js"></script>
+<script>
+let gut=0,fehler=[];
+/* Fragt ein Gerät in der Sprache des FTX-1. Ergebnis: alles, was zurückkam */
+const frag=(L,q,ms=900)=>new Promise(res=>{const A=[],t=setTimeout(()=>{antwort=()=>{};res(A)},ms);antwort=f=>{A.push(f);if(f==='?'||f.startsWith(q.split(';').filter(Boolean).at(-1))){clearTimeout(t);setTimeout(()=>{antwort=()=>{};res(A)},3)}};L.write(q)});
+async function teste([name,art,o]){const mein=[],P=(was,ist,soll)=>{const a=JSON.stringify(ist),b=JSON.stringify(soll);if(a===b)gut++;else{mein.push(`${was}: ${a}, erwartet ${b}`);fehler.push(name+' '+was)}},p=nachbau(art,o),z=p.z,info=rigInfo(name),fam=info.fam;
+  rigName=name;const r=await sucheGeraet(p,[o.baud||38400],()=>{});P('erkannt',r?.n,name);if(!r?.L)return mein;const L=r.L,lies=async q=>(await frag(L,q+';')).at(-1)?.slice(q.length),setz=async(s,q)=>(await frag(L,s+';'+q+';'));
+  P('RTS',!!p.signale.requestToSend,fam==='kenwood');P('sendet beim Verbinden',p.tx,[]);
+  // Frequenz und Betriebsart
+  P('Frequenz lesen',+await lies('FA'),z.f);await setz('FA014074000','FA');P('Frequenz setzen',z.f,14074000);
+  for(const m of['C','8','2','1','5','3',...fam==='icom'?['4']:fam==='yaesu'?['B','4']:o.qmx?['7']:['4']]){const a=await setz('MD0'+m,'MD0');P('Betriebsart '+m,a.at(-1),'MD0'+m)}
+  await setz('MD0C','MD0');const roh={yaesu:()=>z.md,icom:()=>[z.md,z.da],kenwood:()=>o.qmx?z.md:o.id==='017'?[z.md,z.da]:['022','024'].includes(o.id)?z.md:[z.md,z.da]}[fam]();P('DATA-U am Gerät',roh,{yaesu:'C',icom:[1,1],kenwood:o.qmx?'6':o.id==='017'?['6',0]:['022','024'].includes(o.id)?'D':['2',1]}[fam]);
+  // Senden: Abfragen dürfen nie einschalten
+  for(let i=0;i<4;i++)await lies('TX');P('Abfrage TX',[await lies('TX'),p.tx],['0',[]]);await L.write('TX1;');await sleep(60);P('Senden ein',[await lies('TX'),p.tx,z.tx],['1',[1],1]);
+  const po=await lies('RM5'),swr=+(await lies('RM6')).slice(0,3),alc=o.qmx?30:+(await lies('RM4')).slice(0,3);P('Balken beim Senden',[+po.slice(0,3)>40,swr>12&&swr<89,alc>5&&alc<70],[true,true,true]);
+  await L.write('TX0;');await sleep(60);P('Senden aus',[await lies('TX'),p.tx,z.tx],['0',[1,0],0]);if(fam==='kenwood'&&o.id!=='017'&&!o.qmx)P('Tonquelle DATA',z.quelle,1);
+  // Split und Leistung
+  if(fam!=='yaesu'){z.split=1;P('Split lesen',await lies('ST'),'1');await setz('ST0','ST');P('Split aus',z.split,0)}else{if(!info.noST){z.st=1;await setz('ST0','ST');P('Split aus',z.st,0)}z.split=1;P('Senden auf SUB lesen',await lies('FT'),'1');await setz('FT0','FT');P('Senden auf MAIN',[z.split,await lies('FT')],[0,'0'])}
+  if(o.qmx)P('Leistung fest',[(await setz('PC1002','PC')).includes('?'),await lies('PC'),z.pc],[true,'1005',45]);else{const pc=await setz('PC'+(info.w>10?'2020':'1005'),'PC');P('Leistung',pc.at(-1),info.w>10?'PC2020':'PC1005')}
+  // Einrichten: jeder Punkt muss danach stimmen
+  for(const[t,a,q]of setupOf(name)){const x=await frag(L,a+q);P('Einrichten: '+t,x.includes('?'),false);const f=x.at(-1)||'';if(f.startsWith('EX'))st[f.slice(0,8)]=f.slice(8);else if(f.startsWith('SH'))st.SH0=+f.slice(-2);else if(f.startsWith('NA'))st.NA0=f.slice(3);else if(/^(MD|FT|ST)/.test(f))st[q.slice(0,-1)]=f.slice(q.length-1)}
+  for(const[t,,,ok]of setupOf(name))P('Eingerichtet: '+t,ok(),true);
+  if(info.sh){const hz=fam==='yaesu'?info.bw.dig[z.sh]:fam==='icom'?info.bw.dig[z.bw]:z.bw*10;P('Bandbreite DATA in Hz',hz,3000);await setz('MD02','MD0');await setz('SH00'+pad(info.ssb||info.sh,2),'SH0')}
+  // Regler
+  for(const[k,b]of[['AG0',3],['RG0',3],['SQ0',3]]){const v=k==='SQ0'?20:120,x=await lies(k);if(x===''||x===undefined||info.no?.test(k))continue;const a=await setz(k+pad(v,b),k);if(a.at(-1)==='?')continue;P(k,Math.abs(+a.at(-1).slice(3)-v)<=3,true)}
+  for(const[k,b,s,l]of[['RL0',2,'nr','nrl'],['NL0',3,'nb','nbl']]){if(info.no?.test(k)||(await frag(L,k+';')).at(-1)==='?')continue;await setz(k+pad(0,b),k);P(k+' aus',[z[s],+await lies(k)],[0,0]);const v=info.fam==='kenwood'?1:4;await setz(k+pad(v,b),k);P(k+' an',[z[s],+await lies(k)],[1,v])}
+  for(const[k,v]of[['BC0','0'],['PA0','1'],['RA0','1'],['GT0','1'],['GT0','3']]){const e=(await frag(L,k+';')).at(-1);if(e==='?'||info.no?.test(k))continue;P(k+v,(await setz(k+v,k)).at(-1),k+v)}
+  // Wasserfall am Gerät
+  if((await frag(L,'SS05;')).at(-1)!=='?'){await setz('SS0570000','SS05');P('200 kHz',[(await lies('SS05'))[0],fam==='icom'?z.span:z.span],['7',fam==='icom'?100000:'7']);await setz('SS04-07.5','SS04');P('D-LEVEL',[await lies('SS04'),fam==='icom'?z.ref:+z.lv],['-07.5',-7.5]);
+    if((await frag(L,'SS06;')).at(-1)!=='?'){await setz('SS0670000','SS06');P('Anzeigeart',[(await lies('SS06'))[0],z.scm],['7',fam==='icom'?2:'7'])}}
+  // Hohes SWR muss den Schutz auslösen
+  {if(o.id==='017')z.swr=4.5;else z.swrRaw={icom:160,yaesu:180,kenwood:o.qmx?450:40}[fam];await L.write('TX1;');for(let i=0;i<4;i++)await lies('RM6');P('Schutz bei hohem SWR',(await lies('RI0'))[0],'1');await L.write('TX0;');await sleep(30);P('Schutz danach frei',(await lies('RI0'))[0],'0');if(o.qmx){z.sperre=1;P('Sperre des Geräts',(await lies('RI0'))[0],'1');z.sperre=0}}
+  // Was die App nie kennt, darf nicht durchgereicht werden
+  P('VM abgelehnt',(await frag(L,'VM0;')).at(-1),'?');if(fam==='yaesu')P('VM nicht am Gerät',z.vm,0);
+  P('sendet am Ende',z.tx,0);await L.close();return mein}
+(async()=>{const T=document.getElementById('tab'),alle=await Promise.all(NACHBAU.map(async(n,i)=>n)); // nacheinander, denn alle teilen sich onData
+  for(const n of alle){let m;try{m=await teste(n)}catch(e){m=['Abbruch: '+e.stack];fehler.push(n[0])}const tr=T.insertRow();tr.insertCell().textContent=n[0];const c=tr.insertCell();c.className=m.length?'schlecht':'gut';c.textContent=m.length?m.join('\n'):'in Ordnung';c.style.whiteSpace='pre-line';if(m.length)console.log('RES '+JSON.stringify([n[0],m]))}
+  const f=RIGS.map(r=>r.n).filter(n=>!NACHBAU.some(x=>x[0]===n));if(f.length)fehler.push('ohne Test: '+f);
+  document.getElementById('fazit').textContent=fehler.length?fehler.length+' Fehler, '+gut+' Prüfungen in Ordnung':'Alles in Ordnung, '+gut+' Prüfungen bei '+NACHBAU.length+' Geräten';console.log('RES '+JSON.stringify([document.getElementById('fazit').textContent,f]));console.log('RES ["ENDE"]')})();
+</script></body></html>

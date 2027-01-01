@@ -1,0 +1,1656 @@
+<!DOCTYPE html>
+<!--
+  WebCATSSTV: Bilder über Funk empfangen und senden, mit Steuerung des Funkgeräts über USB
+  Copyright (C) 2026-2027 Johannes Osterberg, DN9ABC. Programmiert mit Claude Code (Claude Opus 5.6).
+  Dieses Programm ist freie Software unter der GNU General Public License, Version 3 oder neuer. Ohne jede Gewähr.
+  Lizenztext: LICENSE im Hauptordner oder https://www.gnu.org/licenses/gpl-3.0.html
+
+  Quellen
+  - CAT-Befehle: Yaesu, "FTX-1 CAT Operation Reference Manual" (2507-B), ergänzt um Antworten eines echten Geräts.
+  - SSTV-Zeiten: "Dayton Paper", JL Barber N7CXI; für Martin, Scottie und Robot abgeglichen mit https://github.com/colaclanth/sstv
+  - Bilderzeuger und Decoder: von der KI für diese App geschrieben. Decoder geprüft mit Aufnahmen aus
+    https://github.com/dawsonjon/PicoSSTV  https://github.com/rimio/libsstv  https://github.com/davidhoness/sstv_decoder
+  - Frequenzen: Bandpläne der IARU Region 1, 2 m und 70 cm aus dem VHF Handbook 10.03.  https://www.iaru-r1.org/reference/band-plans/
+  - SWR-Umrechnung (fünf Stützwerte): Hamlib, rigs/yaesu/ftx1/ftx1.h, Terrell Deppe KJ5HST, LGPL 2.1 oder neuer.
+    https://github.com/Hamlib/Hamlib/blob/master/rigs/yaesu/ftx1/ftx1.h
+  - Andere Funkgeräte: Befehle und Umrechnungen nach Hamlib (LGPL 2.1 oder neuer, https://github.com/Hamlib/Hamlib), Menünummern nach den
+    Handbüchern der Hersteller und wfview (https://wfview.org/). An echten Geräten nicht getestet.
+
+  Privates Projekt, keine Verbindung zu den Herstellern der Funkgeräte. Nutzung auf eigene Gefahr. Ich hafte nicht für Schäden, die durch die Nutzung dieser App entstehen, zum Beispiel an Funkgerät, Endstufe, Antenne oder Computer. Das gilt nicht bei Vorsatz oder grober Fahrlässigkeit und nicht, soweit das Gesetz eine Haftung zwingend vorschreibt.
+-->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebCATSSTV</title>
+<style>
+:root{color-scheme:dark;--bg:#1b1e20;--panel:#25292c;--well:#101213;--line:#3a4045;--text:#eceae4;--dim:#a3a9ab;--acc:#f0b45a;--acc-ink:#241803;--tx:#e5483b;--ok:#7cc48a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,sans-serif}
+main,header,footer{max-width:1400px;margin:auto;padding:0 16px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:14px;padding-bottom:12px}
+h1{font-size:18px;margin:0 auto 0 0;font-weight:650}h2{font-size:14px;margin:0 0 10px;font-weight:600;color:var(--dim)}
+button,select,input[type=text]{font:inherit;color:var(--text);background:#30363a;border:1px solid var(--line);border-radius:6px;padding:7px 11px;min-height:36px;min-width:0}
+button{cursor:pointer}button:hover:not(:disabled){background:#3a4146}button.on{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+button:disabled,input:disabled,select:disabled{opacity:.4;cursor:not-allowed}:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input[type=range]{accent-color:var(--acc)}
+#status{font-size:14px;color:var(--dim)}#status.ok{color:var(--ok)}#status.bad{color:#ff9c91}#rigSel{field-sizing:content;max-width:172px;text-overflow:ellipsis}
+#msg{background:#40302a;border:1px solid #7d5140;border-radius:6px;padding:10px 12px;margin-bottom:12px;white-space:pre-line}
+.msgx{max-width:1368px;margin:0 auto 12px;padding:10px 14px;border-radius:8px;background:#4a3a17;color:#ffe9c4;font-size:14px}
+.ear{display:inline-flex;gap:8px;align-items:center}.ear input{width:110px}
+.panel{background:var(--panel);border-radius:10px;padding:14px;min-width:0}.panel+.panel{margin-top:12px}
+.hint{font-size:13px;color:var(--dim);margin:8px 0 0;max-width:75ch}.hint:empty{display:none}
+.btns,.bar1{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.bar1{gap:8px 14px;font-size:14px;color:var(--dim)}
+#fNow{font-size:22px;color:var(--text);font-variant-numeric:tabular-nums}.bar1 form{display:flex;gap:6px}#fIn{width:120px}
+/* Funkgerät: links Band und Frequenz, rechts Leistung, Sendet und SWR. Für den Hinweis ist der Platz fest eingeplant, damit darunter nichts rutscht. */
+.geraet{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:12px 32px;align-items:start}.geraet .bar1+.bar1{margin-top:8px}#fHint{color:#ffcf8a;font-size:13px;line-height:18px;min-height:18px;margin-top:6px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0;align-items:start}.cols>*{min-width:0;margin:0!important}.low{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 24px;align-items:start}.low>*{min-width:0;margin:0!important}
+.pic{position:relative;background:var(--well);border-radius:6px;overflow:hidden;display:grid;place-items:center;height:clamp(240px,min(34vw,44vh),470px)}
+.pic canvas{display:block;width:100%;height:100%;object-fit:contain;min-height:0}#svEmpty{color:var(--dim);font-size:14px;text-align:center;padding:20px;max-width:44ch}
+.prog{height:4px;background:var(--well);border-radius:2px;overflow:hidden;margin-top:6px}.prog b{display:block;height:100%;width:0;background:var(--ok)}
+#svState{font-size:15px;min-height:22px;font-variant-numeric:tabular-nums}.head{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;margin-bottom:10px}.head h2{margin:0}
+.man{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:var(--dim)}
+#edBox.drop{outline:3px dashed var(--acc);outline-offset:-3px}#edPic{touch-action:none;cursor:grab}#edProg{position:absolute;left:0;right:0;top:0;height:0;border-bottom:2px solid var(--tx);background:rgba(229,72,59,.22);pointer-events:none}
+#tpls button[aria-pressed=true]{border-color:var(--acc);background:#4a3a20}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.f3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-top:10px}.f2 label,.f3 label,.full{font-size:14px;display:block}.f2 input,.f2 select,.f3 input,.f3 select,.full select,.full input{width:100%;display:block;margin-top:4px}.f2,.f3{align-items:end}
+.full output,.sl output{float:right;color:var(--dim);font-variant-numeric:tabular-nums}.sl label{font-size:14px;display:block}.sl input{width:100%;display:block;margin-top:4px}
+#myCall,#dxCall{text-transform:uppercase}.loc{display:flex;gap:6px;margin-top:4px}.loc input{margin-top:0!important;flex:1;text-transform:uppercase}.loc input::placeholder{text-transform:none}#gridGo{padding:0;width:40px;flex:none;display:grid;place-items:center}
+.arm{display:flex;gap:8px;align-items:center;min-height:36px;margin-top:10px}.arm input{width:20px;height:20px;accent-color:var(--tx)}.arm #ftAuto{accent-color:var(--acc)}
+#txGo{width:100%;min-height:48px;font-size:16px;font-weight:650;margin-top:8px}#txGo.frei{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}#txGo.live{background:var(--tx);border-color:var(--tx);color:#fff}#txInfo{min-height:22px;margin-top:8px;font-size:14px;font-variant-numeric:tabular-nums}
+.meter{display:grid;grid-template-columns:84px 1fr 62px;gap:8px;align-items:center;font-size:13px;color:var(--dim);margin-top:5px;font-variant-numeric:tabular-nums}.bar{height:9px;background:#2a2e31;border-radius:2px;overflow:hidden}.bar b{display:block;height:100%;width:0;background:var(--tx);transition:width .12s linear}
+.step{padding:10px 0;border-bottom:1px solid var(--line)}.step:first-of-type{padding-top:0}.step:last-of-type{border:0;padding-bottom:0}
+#wfBox{position:relative;margin-top:12px}#wfBox canvas{display:block;width:100%;background:var(--well)}#wfSpec{height:50px}#wfFall{height:110px}#wfMark span{position:absolute;top:0;height:160px;border-left:1px dashed rgba(236,234,228,.55);padding-left:5px;font-size:12px;color:var(--text);text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
+#pics{max-height:640px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}#pics figure{margin:0;min-width:0}#pics img{display:block;width:100%;aspect-ratio:5/4;object-fit:contain;background:var(--well);border-radius:6px}#pics figcaption{font-size:13px;color:var(--dim);margin:6px 0;font-variant-numeric:tabular-nums}#pics figcaption span{display:block}#pics .act{display:flex;flex-wrap:wrap;gap:6px}#pics .act button{font-size:13px;padding:5px 9px;min-height:32px}
+#ftLog{font:13px/1.6 ui-monospace,Menlo,monospace;max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}#ftLog .x{min-height:0;padding:0 7px;background:none;border:0;color:var(--dim)}
+#ftHelp{margin-bottom:12px}#ftHelp+.panel{margin-top:0}#ftHelp ol{margin:0;padding-left:22px;max-width:75ch}#ftHelp li{margin:5px 0}#ftCheck{list-style:none;padding:0!important;margin:0;font-size:14px}#ftCheck .good{color:var(--ok)}#ftCheck .bad{color:#ff9c91}
+button.q{min-height:0;width:22px;height:22px;padding:0;margin:0 0 0 6px;border-radius:50%;font-size:13px;line-height:1;color:var(--dim);vertical-align:middle;position:relative}.bar1 button.q,.man button.q{margin-right:8px}button.q::after{content:"";position:absolute;inset:-6px}button.q[aria-expanded=true]{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+#tip{position:absolute;z-index:9;max-width:min(320px,calc(100vw - 24px));background:#f3efe6;color:#1c1f21;border-radius:8px;padding:10px 13px;font-size:14px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.45)}#tip b{display:block;margin-bottom:2px}
+footer{padding-top:20px;padding-bottom:24px;font-size:13px;color:var(--dim);text-align:center}#haftung{max-width:720px;margin:8px auto 0;line-height:1.5}footer details{margin-top:10px}summary{cursor:pointer}footer ul{max-width:720px;margin:10px auto 0;padding-left:20px;text-align:left;line-height:1.5}footer li{margin-bottom:6px}footer a{color:var(--acc)}
+@media(max-width:1000px){.low{grid-template-columns:1fr 1fr}.geraet{grid-template-columns:minmax(0,1fr)}}@media(max-width:800px){.cols,.low{grid-template-columns:minmax(0,1fr)}.pic{height:auto;aspect-ratio:5/4}}@media(max-width:480px){.f3{grid-template-columns:1fr 1fr}.f3 label:first-child{grid-column:1/-1}}
+@media(prefers-reduced-motion:reduce){.bar b{transition:none}}
+.opts .arm{margin:0}.opts .arm input{accent-color:var(--acc)}.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px 28px;align-items:start}
+/* Symbole: eigene Zeichnungen, 24er Raster. Als Maske vor dem Text, so bleiben sie stehen, wenn sich Beschriftung oder Sprache ändern, und nehmen die Schriftfarbe an. */
+:root{
+--s-ton:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9.5v5h3.5l5 4v-13l-5 4z'/%3E%3Cpath d='M16 9a4.3 4.3 0 0 1 0 6M18.6 6a8.4 8.4 0 0 1 0 12'/%3E%3C/svg%3E");
+--s-stumm:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9.5v5h3.5l5 4v-13l-5 4z'/%3E%3Cpath d='M16.5 9.5l5 5M21.5 9.5l-5 5'/%3E%3C/svg%3E");
+--s-stecker:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3v5M15 3v5M6 8h12v2.5a6 6 0 0 1-12 0zM12 16.5V21'/%3E%3C/svg%3E");
+--s-getrennt:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3v5M15 3v5M8.5 8H18v2.5a6 6 0 0 1-1.6 4.1M6 8v2.5a6 6 0 0 0 6 6V21M3.5 3.5l17 17'/%3E%3C/svg%3E");
+--s-start:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 5v14l11.5-7z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+--s-stopp:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='1.5' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+--s-senden:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 3L10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z'/%3E%3C/svg%3E");
+--s-ruf:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 13v8M8.7 14.3a5 5 0 0 1 0-7.1M15.3 7.2a5 5 0 0 1 0 7.1M5.6 17.4a9.4 9.4 0 0 1 0-13.3M18.4 4.1a9.4 9.4 0 0 1 0 13.3'/%3E%3Ccircle cx='12' cy='10.7' r='1.9' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+--s-puls:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 12.5h4l3-8 5 15 3-7h4'/%3E%3C/svg%3E");
+--s-regler:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 7.5h8M17.5 7.5h3M3.5 16.5h3M12.5 16.5h8'/%3E%3Ccircle cx='14.5' cy='7.5' r='2.6'/%3E%3Ccircle cx='9.5' cy='16.5' r='2.6'/%3E%3C/svg%3E");
+--s-buch:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 6.5C10 5 7 4.4 3.5 4.7v13.6c3.5-.3 6.5.2 8.5 1.7 2-1.5 5-2 8.5-1.7V4.7C17 4.4 14 5 12 6.5zM12 6.5V20'/%3E%3C/svg%3E");
+--s-laden:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5V15M7.5 10.5L12 15l4.5-4.5M4 20h16'/%3E%3C/svg%3E");
+--s-suche:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5L21 21'/%3E%3C/svg%3E");
+--s-zurueck:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4.5v6h6M4.6 10.5a8 8 0 1 1-.4 4'/%3E%3C/svg%3E");
+--s-mikro:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='3' width='6' height='11.5' rx='3'/%3E%3Cpath d='M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5'/%3E%3C/svg%3E");
+--s-daten:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 10.5v3M8 7v10M12 3.5v17M16 7v10M20 10.5v3'/%3E%3C/svg%3E");
+--s-kurve:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 3.5v17h17M7 7c1.5 6 3 9 5.5 9S17.5 13 19 7'/%3E%3C/svg%3E");
+--s-bild:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='4.5' width='17' height='15' rx='2'/%3E%3Ccircle cx='9' cy='9.7' r='1.6'/%3E%3Cpath d='M4 17l5-4 3.5 2.5 3.5-3.5 4.5 4.5'/%3E%3C/svg%3E");
+--s-uhr:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 7v5l3.5 2'/%3E%3C/svg%3E");
+--s-log:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5h12v17H6zM9.5 8h5M9.5 12h5M9.5 16h2.5'/%3E%3C/svg%3E");
+--s-weg:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5h15M9.5 6.5v-3h5v3M6.5 6.5l1 14h9l1-14M10.3 10.5v6M13.7 10.5v6'/%3E%3C/svg%3E");
+--s-dunkel:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='4' width='19' height='13.5' rx='2'/%3E%3Cpath d='M8.5 21h7'/%3E%3Cpath d='M15 12.200A3.7 3.7 0 0 1 10.600 7.200 3.7 3.7 0 1 0 15 12.200z' fill='%23000' stroke='none'/%3E%3C/svg%3E");
+--s-hell:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='4' width='19' height='13.5' rx='2'/%3E%3Ccircle cx='12' cy='10.75' r='1.9' fill='%23000' stroke='none'/%3E%3Cpath d='M8.5 21h7'/%3E%3Cpath d='M12 6.800v.3M12 14.400v.3M8 10.750h.3M15.7 10.750h.3' stroke-width='1.6'/%3E%3C/svg%3E");
+--s-antwort:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l-5.5 5.5L9 16M3.5 10.5H14a6.5 6.5 0 0 1 6.5 6.5v2'/%3E%3C/svg%3E");}
+:is(#earGo,#dimGo,#connect,#swGo,#svManGo,#wfGo,#ftStop,#jsSend,#txGo,#ftCq,#jsHb,#ftHelpGo,#ftSet,#guideGo,#ftAdif,#swCsv,#edSave,.sy-laden,#ftOutGo,#qBack,#qSsb,#qTalk,#qFt,#tabFt,#tabSw,#qSstv,#edOpen,#clkFix,#utcGo,#jsLog,#logGo,#edClear,#edNoIn,.sy-weg,.sy-suche,.sy-back,.sy-sun,.sy-cw,.sy-antwort)::before{content:"";display:inline-block;width:18px;height:18px;margin:-3px 8px -3px 0;vertical-align:-1px;background:currentColor;-webkit-mask:var(--s) center/contain no-repeat;mask:var(--s) center/contain no-repeat}
+#earGo{--s:var(--s-stumm)}
+#earGo[aria-pressed=true]{--s:var(--s-ton)}
+#dimGo{--s:var(--s-dunkel)}
+#dimGo[aria-pressed=true],.sy-sun{--s:var(--s-hell)}
+#connect{--s:var(--s-stecker)}
+#connect.ab{--s:var(--s-getrennt)}
+:is(#jsSend,#txGo){--s:var(--s-senden)}
+#ftCq{--s:var(--s-ruf)}
+#jsHb{--s:var(--s-puls)}
+:is(#ftHelpGo,#ftSet){--s:var(--s-regler)}
+#guideGo{--s:var(--s-buch)}
+:is(#ftAdif,#swCsv,#edSave,.sy-laden){--s:var(--s-laden)}
+#ftOutGo,.sy-suche{--s:var(--s-suche)}
+#qBack,.sy-back{--s:var(--s-zurueck)}
+:is(#qSsb,#qTalk){--s:var(--s-mikro)}
+:is(#qFt,#tabFt){--s:var(--s-daten)}
+#tabSw{--s:var(--s-kurve)}
+:is(#qSstv,#edOpen){--s:var(--s-bild)}
+#clkFix,#utcGo{--s:var(--s-uhr)}
+:is(#jsLog,#logGo){--s:var(--s-log)}
+:is(#edClear,#edNoIn,.sy-weg){--s:var(--s-weg)}
+.sy-antwort{--s:var(--s-antwort)}
+:is(#wfGo.on,#swGo,#svManGo){--s:var(--s-start)}#ftStop,#wfGo:not(.on),#swGo.stop,#svManGo.stop,#txGo.live{--s:var(--s-stopp)}
+#earGo{font-size:0;line-height:20px;padding:7px 10px}#earGo::before{width:22px;height:22px;margin:0;vertical-align:middle}#earGo[aria-pressed=true],#dimGo[aria-pressed=true]{color:var(--acc);border-color:var(--acc)}
+.sy-cw{--s:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='4' cy='8' r='2.4'/%3E%3Crect x='9' y='5.8' width='13' height='4.4' rx='2.2'/%3E%3Crect x='1.6' y='13.8' width='13' height='4.4' rx='2.2'/%3E%3Ccircle cx='19.6' cy='16' r='2.4'/%3E%3C/svg%3E")}
+</style>
+</head>
+<body>
+<header>
+  <h1>WebCATSSTV</h1>
+  <span id="status" role="status">Nicht verbunden</span>
+  <select id="rigSel" aria-label="Mein Funkgerät"></select>
+  <select id="baud" aria-label="Baudrate">
+    <option value="0">Baudrate automatisch</option><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>115200</option>
+  </select>
+  <button id="ftHelpGo" aria-expanded="false" aria-controls="ftHelp">FTX-1 einrichten</button>
+  <select id="lang" aria-label="Sprache / Language"><option value="de" lang="de">Deutsch</option><option value="en" lang="en">English</option></select>
+  <span class="ear"><button id="earGo" aria-pressed="false" title="Lautsprecher am Funkgerät ein- oder ausschalten" disabled>Lautsprecher: aus</button><input type="range" id="vol" min="0" max="255" value="0" aria-label="Lautstärke am Funkgerät" disabled></span>
+  <button id="connect" class="on">Verbinden</button>
+</header>
+<p id="rigNote" class="msgx" hidden>FTX-1: Dieses Gerät ist nach Unterlagen eingebaut, aber noch nicht an einem echten Gerät getestet. Beginne mit Empfang und probiere das Senden zuerst mit wenig Leistung an einer Kunstantenne.</p>
+<main>
+  <div id="msg" role="alert" hidden></div>
+  <section class="panel" id="ftHelp" hidden>
+    <h2>FTX-1 für SSTV einrichten</h2><p class="hint" id="rigHint" hidden></p>
+    <ol>
+      <li>FTX-1 einschalten<span class="fx"> (MAIN-Firmware ab 1.08)</span> und per USB-Kabel mit dem Computer verbinden.</li>
+      <li>Oben „Verbinden“ wählen. Oft erscheinen zwei Anschlüsse; antwortet der eine nicht, nimm den anderen. Das Gerät erkennt die App selbst.</li>
+      <li>„Empfang starten“, das Mikrofon erlauben und als Eingang das USB-Audiogerät des FTX-1 wählen.</li>
+      <li>Hier die Einstellungen ans Funkgerät schicken:<div class="btns" style="margin:8px 0"><button id="ftSet">SSTV-Einstellungen senden</button></div><ul id="ftCheck"></ul></li>
+      <li>Unter „Senden an“ den USB-Ausgang des FTX-1 wählen, meist „USB Audio Device“.</li>
+      <li>Sendeleistung moderat einstellen, denn ein Bild sendet mehrere Minuten mit voller Leistung durch.</li>
+      <li>Beim ersten Senden pegelt die App den Ton automatisch ein, außer in FM.</li>
+    </ol>
+  </section>
+  <section class="panel geraet">
+    <div>
+      <div class="bar1"><label>Band <select id="ftBand"></select></label><button id="bandGo" disabled>Einstellen</button><span><span id="fNow">–</span> <span id="fMode"></span></span></div>
+      <div class="bar1"><span class="btns"><button id="fDn" aria-label="1 kHz tiefer" disabled>− 1 kHz</button><button id="fUp" aria-label="1 kHz höher" disabled>+ 1 kHz</button></span>
+        <form id="fForm"><input type="text" id="fIn" inputmode="decimal" placeholder="z. B. 14,233" aria-label="Frequenz in MHz" disabled><button id="fSet" disabled>Setzen</button></form></div>
+      <div id="fHint" role="status"></div>
+    </div>
+    <div><div class="sl" id="pwF"></div><div id="mPo"></div></div>
+  </section>
+  <div class="cols">
+    <div>
+    <section class="panel">
+      <div class="head"><h2>Empfang</h2><button id="wfGo" class="on">Empfang starten</button></div>
+      <div class="pic"><div id="svEmpty">Hier baut sich das nächste Bild auf. Die App erkennt den Anfang und das Verfahren von selbst.</div><canvas id="svPic" hidden role="img" aria-label="Empfangenes Bild"></canvas></div>
+      <div class="prog" aria-hidden="true"><b id="svProg"></b></div>
+      <div id="svState" role="status" style="margin-top:8px">Empfang ist aus.</div>
+      <div class="man"><label>Von Hand <select id="svMan"></select></label><button id="svManGo" disabled>Jetzt starten</button></div>
+      <div id="wfBox" hidden><canvas id="wfSpec" width="1024" height="50"></canvas><canvas id="wfFall" width="1024" height="110" role="img" aria-label="Wasserfall des Empfangstons"></canvas><div id="wfMark"></div></div>
+    </section>
+    <section class="panel"><h2>Empfangene Bilder (<span id="picCount">0</span>)</h2><p class="hint" id="picNone" style="margin:0">Noch keine Bilder. Empfangene Bilder landen automatisch hier und bleiben in diesem Browser gespeichert.</p><div id="pics"></div></section>
+    </div>
+    <section class="panel">
+      <div class="head"><h2>Mein Bild</h2><div class="btns"><button id="edOpen">Foto wählen</button><button id="edClear" disabled>Foto entfernen</button><button id="edNoIn" hidden>Empfangenes Bild entfernen</button><input type="file" id="edFile" accept="image/*" hidden></div></div>
+      <div class="pic" id="edBox"><canvas id="edPic" tabindex="0" role="img" aria-label="Vorschau des Bildes, das gesendet wird. Mit den Pfeiltasten verschiebst du das Foto."></canvas><div id="edProg" hidden></div></div>
+      <p class="hint">Du kannst ein Foto auch hierher ziehen oder einfügen. Mit der Maus verschiebst du den Ausschnitt.</p>
+      <div class="f2"><label>Verfahren<select id="txMode"></select></label><label>Foto vergrößern<input type="range" id="edZoom" min="1" max="4" step="0.02" value="1" disabled></label></div>
+      <div class="btns" id="tpls" style="margin-top:12px" role="group" aria-label="Textvorlagen"><button data-t="cq">CQ rufen</button><button data-t="ans">Antwort</button><button data-t="ende">73, Ende</button><button data-t="leer">Nur Rufzeichen</button></div>
+      <div class="f2"><label>Text oben<input type="text" id="edTop" maxlength="40" autocomplete="off" spellcheck="false"></label><label>Text unten<input type="text" id="edBot" maxlength="40" autocomplete="off" spellcheck="false"></label></div>
+      <div class="f3"><label>Gegenstation<input type="text" id="dxCall" maxlength="12" autocomplete="off" spellcheck="false"></label><label>Rapport<input type="text" id="dxRst" maxlength="3" value="595" inputmode="numeric" autocomplete="off"></label><label>Textfarbe<select id="edCol"><option value="#ffffff">Weiß</option><option value="#ffe94a">Gelb</option><option value="#ff5a4a">Rot</option><option value="#000000">Schwarz</option></select></label></div>
+      <label class="arm"><input type="checkbox" id="arm" disabled> Senden freigeben</label>
+      <button id="txGo">Bild senden</button>
+      <div id="txInfo" role="status"></div>
+      <button id="edSave" style="margin-top:4px">Mein Bild speichern</button>
+    </section>
+  </div>
+  <div class="low">
+    <div>
+    <section class="panel"><h2>Meine Station</h2>
+      <div class="f2" style="margin-top:0"><label>Mein Rufzeichen<input type="text" id="myCall" autocomplete="off" spellcheck="false"></label><div><label for="myGrid">Mein Feld</label><div class="loc"><input type="text" id="myGrid" autocomplete="off" spellcheck="false" placeholder="z. B. JO62"><button type="button" id="gridGo" title="Per Standort ermitteln" aria-label="Mein Feld per Standort ermitteln"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg></button></div></div></div><p class="hint" id="gridInfo" role="status"></p></section>
+    <section class="panel"><h2>Log (<span id="ftCount">0</span>)</h2>
+      <div class="btns"><label style="font-size:14px">Rapport von der Gegenstation <input type="text" id="dxRr" maxlength="3" inputmode="numeric" autocomplete="off" style="width:64px"></label><button id="logGo">QSO ins Log</button></div><p class="hint" id="logInfo" role="status"></p><div id="ftLog" style="margin-top:8px"></div><div class="btns" style="margin-top:8px"><button id="ftAdif">ADIF speichern</button><button id="ftLad" class="sy-laden">ADIF laden</button></div><input type="file" id="ftDatei" accept=".adi,.adif" hidden><p class="hint" id="ftLadInfo" role="status"></p></section>
+    </div>
+    <section class="panel"><h2>Sendesignal</h2>
+      <div class="step"><label class="full">Tonpegel zum Funkgerät <output id="ftLvlOut"></output><input type="range" id="ftLvl" min="0.5" step="0.5" max="100" value="20"></label>
+        <label class="arm" style="margin:4px 0 0"><input type="checkbox" id="ftAuto"> Automatisch einpegeln</label><div id="mAlc"></div><p class="hint" id="ftAutoInfo" role="status"></p></div>
+      <p class="hint">Die Anzeige ist nur während des Sendens aktiv. Bleib dabei am Gerät.</p></section>
+    <div>
+    <section class="panel"><h2>Audiogeräte</h2>
+      <label class="full">Empfang von<select id="wfDev" disabled><option>Erst „Empfang starten“</option></select></label>
+      <label class="full" style="margin-top:10px">Senden an<select id="ftOut"><option value="">Erst „Empfang starten“</option></select></label>
+      <div class="btns" style="margin-top:8px"><button id="ftOutGo">Ausgänge neu suchen</button></div><p class="hint" id="ftOutInfo" role="status"></p></section>
+    <section class="panel"><h2>Schnellwahl</h2><div class="btns"><button id="qTalk">Sprechen</button><button id="qSstv">SSTV</button><button id="qBack">Stand vor SSTV wiederherstellen</button></div><p class="hint" id="qInfo" role="status"></p></section>
+    </div>
+  </div>
+  <section class="panel" id="more"><h2>Weitere Einstellungen</h2><div class="opts"><div><label class="arm"><input type="checkbox" id="wakeOn" checked> Computer beim Empfang wach halten</label></div><div><button id="dimGo" aria-pressed="false" title="Bildschirm am Funkgerät dunkel oder wieder hell stellen" disabled>Display dunkel</button><p class="hint">Stellt nur den Bildschirm am Funkgerät auf die kleinste Helligkeit, die LEDs bleiben an. Beim Trennen kommt deine Helligkeit zurück.</p></div></div></section>
+</main>
+<footer>© 2026–2027 Johannes Osterberg, DN9ABC
+<p id="haftung">Nutzung auf eigene Gefahr. Ich hafte nicht für Schäden, die durch die Nutzung dieser App entstehen, zum Beispiel an Funkgerät, Endstufe, Antenne oder Computer. Das gilt nicht bei Vorsatz oder grober Fahrlässigkeit und nicht, soweit das Gesetz eine Haftung zwingend vorschreibt.</p>
+<details><summary>Quellen und Lizenzen</summary><ul>
+<li><b>Entstehung:</b> Idee und Test von Johannes Osterberg, DN9ABC. Programmiert mit Claude Code (Claude Opus 5.6).</li>
+<li><b>Steuerung:</b> CAT-Befehle nach dem „FTX-1 CAT Operation Reference Manual“ von Yaesu, abgeglichen mit einem echten Gerät. Andere Geräte von Yaesu, Icom, Kenwood und Elecraft: Befehle und Umrechnungen nach dem freien Projekt <a href="https://github.com/Hamlib/Hamlib" target="_blank" rel="noopener">Hamlib</a>, Menünummern nach den Handbüchern der Hersteller und dem freien Programm wfview, nicht an echten Geräten getestet.</li>
+<li><b>SSTV:</b> Bilderzeuger und Decoder von der KI für diese App geschrieben, Zeiten nach dem <a href="https://www.darc.de/fileadmin/filemounts/distrikte/q/ortsverbaende/01/images/SSTV/Dayton_Paper.pdf" target="_blank" rel="noopener">Dayton Paper</a> von JL Barber N7CXI. Decoder geprüft mit Aufnahmen aus <a href="https://github.com/dawsonjon/PicoSSTV" target="_blank" rel="noopener">PicoSSTV</a>, <a href="https://github.com/rimio/libsstv" target="_blank" rel="noopener">libsstv</a> und <a href="https://github.com/davidhoness/sstv_decoder" target="_blank" rel="noopener">sstv_decoder</a>.</li>
+<li><b>Frequenzen:</b> Bandpläne der <a href="https://www.iaru-r1.org/reference/band-plans/" target="_blank" rel="noopener">IARU Region 1</a>. In Deutschland gelten zusätzlich eigene Regeln.</li>
+<li><b>SWR-Umrechnung:</b> Stützwerte aus <a href="https://github.com/Hamlib/Hamlib/blob/master/rigs/yaesu/ftx1/ftx1.h" target="_blank" rel="noopener">Hamlib</a>, Datei von Terrell Deppe KJ5HST, LGPL 2.1 oder neuer.</li>
+<li><b>Lizenz:</b> <a href="LICENSE.txt">GNU General Public License 3</a> oder neuer. Du darfst dieses Programm nutzen, ändern und unter derselben Lizenz weitergeben.</li>
+<li><b>Quelltext:</b> <a href="https://github.com/johannesosterberg/WebCATSSTV" target="_blank" rel="noopener">github.com/johannesosterberg/WebCATSSTV</a></li>
+<li>Privates Projekt ohne Verbindung zu den Herstellern. Ohne Gewähr, Senden auf eigene Verantwortung.</li></ul></details></footer>
+<div id="tip" role="status" hidden></div>
+<script>
+'use strict';
+const APP='SSTV',PROG='WebCATSSTV',TAKT={oft:['FA;','MD0;','TX;'],selten:['AG0;','PC;','ST;','FT;','SH0;'],senden:['TX;','RM5;','RM6;','RM4;','RI0;','FA;']};
+/* ---------- SSTV: Bilder von Funkamateuren ----------
+   Helligkeit steckt in der Tonhöhe (1500 Hz schwarz, 2300 Hz weiß), jede Zeile hat einen kurzen Impuls bei 1200 Hz.
+   Vor dem Bild steht eine Kennung (VIS), die das Verfahren nennt. Zeiten in ms nach dem "Dayton Paper" (JL Barber, N7CXI). */
+function SstvCore(){
+  const M={};
+  const martin=(vis,n,s)=>{M[n]={vis,n,W:320,H:256,T:4.862+.572+3*(s+.572),sync:[0,4.862],type:'rgb',ch:[[1,5.434],[2,5.434+s+.572],[0,5.434+2*(s+.572)]],s}};
+  const scottie=(vis,n,s)=>{M[n]={vis,n,W:320,H:256,T:9+3*(s+1.5),sync:[2*(s+1.5),9],lead:9,type:'rgb',ch:[[1,1.5],[2,s+3],[0,2*(s+1.5)+10.5]],s}};
+  const pd=(vis,n,W,H,s)=>{M[n]={vis,n,W,H,T:22.08+4*s,sync:[0,20],type:'pd',rows:2,s}};
+  martin(44,'Martin 1',146.432);martin(40,'Martin 2',73.216);scottie(60,'Scottie 1',138.24);scottie(56,'Scottie 2',88.064);scottie(76,'Scottie DX',345.6);
+  M['Robot 36']={vis:8,n:'Robot 36',W:320,H:240,T:150,sync:[0,9],type:'r36',s:88};M['Robot 72']={vis:12,n:'Robot 72',W:320,H:240,T:300,sync:[0,9],type:'r72',s:138};
+  pd(93,'PD50',320,256,91.52);pd(99,'PD90',320,256,170.24);pd(95,'PD120',640,496,121.6);pd(98,'PD160',512,400,195.584);pd(96,'PD180',640,496,183.04);pd(97,'PD240',640,496,244.48);pd(94,'PD290',800,616,228.8);
+  const BY=Object.values(M).sort((a,b)=>a.T-b.T),VIS=new Map(BY.map(m=>[m.vis,m])),clamp=v=>v<0?0:v>255?255:v;
+  function Rx(fs,ev={}){
+    const N=61,D=(N-1)/2,h=new Float32Array(N),fc=1050/fs;let sum=0;for(let i=0;i<N;i++){const x=i-D,w=.54-.46*Math.cos(2*Math.PI*i/(N-1));h[i]=(x?Math.sin(2*Math.PI*fc*x)/(Math.PI*x):2*fc)*w;sum+=h[i]}for(let i=0;i<N;i++)h[i]/=sum;
+    const I=new Float32Array(2*N),Q=new Float32Array(2*N),w0=2*Math.PI*1750/fs,ms=fs/1000,CAP=fs*60;let k=0,ph=0,pi=0,pq=0;
+    /* U, V: Drehung des Tons je Abtastwert (um die Filterlaufzeit verschoben), X: Ton für die Kennungssuche.
+       Gemittelt wird die Drehung, nicht die Tonhöhe: starke Werte zählen mehr, so stört Rauschen weniger. */
+    let U=new Float32Array(CAP),V=new Float32Array(CAP),X=new Float32Array(CAP),n=0,visAt=0,lateAt=0,cand=null;
+    const me={state:'wartet',img:null,push,start,stop};
+    const room=()=>{if(n<X.length)return;if(me.img){const big=q=>{const a=new Float32Array(q.length*2);a.set(q);return a};U=big(U);V=big(V);X=big(X);me.img.U=U;me.img.V=V}else{const keep=fs*20,d=n-keep;for(const q of[U,V,X])q.copyWithin(0,d,n);n=keep;visAt=Math.max(0,visAt-d);lateAt=Math.max(0,lateAt-d);if(cand)cand.e-=d}};
+    const tone=(a,len,f)=>{const c=2*Math.cos(2*Math.PI*f/fs);let u=0,v=0,e=0;a=Math.round(a);len=Math.round(len);for(let i=0;i<len;i++){const x=X[a+i]||0,t=x+c*u-v;v=u;u=t;e+=x*x}return e<1e-9?0:2*(u*u+v*v-c*u*v)/(len*e)};
+    const avg=(a,len)=>mean(U,V,a,a+len,fs);
+    /* Kennung, die bei e endet: 300 ms Dauerton 1900 Hz, dann 10 Schritte zu 30 ms */
+    function vis(e,strict){const s=e-300*ms;if(s-260*ms<0)return null;const t=[];for(let i=0;i<20;i++)t.push(avg(s-(250-i*11.6)*ms,8*ms));t.sort((a,b)=>a-b);if(Math.abs(t[10]-1900)>140||t[15]-t[5]>200)return null;
+      const lead=o=>{let q=0;for(let i=0;i<6;i++)q+=tone(s-(250-i*38)*ms,30*ms,1900+o)/6;return q};let q=0,o=0;const o0=t[10]-1900;for(let i=-3;i<=3;i++){const x=lead(o0+i*15);if(x>q){q=x;o=o0+i*15}}if(q<(strict?.6:.22))return null;const w=j=>s+(j*30+3)*ms,L=24*ms,a=tone(w(0),L,1200+o),z=tone(w(9),L,1200+o);if(Math.min(a,z)<(strict?.45:.12))return null;q+=a+z;
+      let c=0,p=0;for(let i=0;i<8;i++){const x=tone(w(i+1),L,1100+o),y=tone(w(i+1),L,1300+o);if(strict&&Math.max(x,y)<.45)return null;q+=Math.max(x,y)-Math.min(x,y);if(x>y){p^=1;if(i<7)c|=1<<i}}
+      return p||!VIS.has(c)?null:{m:VIS.get(c),q,o,e}}
+    /* Kennung verpasst? Dann verrät der Abstand der Zeilenimpulse das Verfahren. */
+    function late(){const S=Math.floor(10.5*fs),a=n-S;if(a<0)return null;const y=new Uint8Array(Math.floor(S/ms));for(let i=0;i<y.length;i++){y[i]=Math.abs(avg(a+(i-.5)*ms,2*ms)-1200)<140?4:0}
+      for(const m of BY){const L=Math.floor(y.length/m.T);if(L<8)continue;const b=new Float32Array(Math.floor(m.T)),w=Math.max(4,Math.round(m.sync[1])-1);for(let r=0;r<L;r++)for(let i=0;i<b.length;i++)b[i]+=y[Math.floor(r*m.T+i)]/(4*L);
+        let t=0,s=0,best=0,at=0;for(const v of b)t+=v;for(let i=0;i<w;i++)s+=b[i];for(let i=0;i<b.length;i++){if(s>best){best=s;at=i}s+=b[(i+w)%b.length]-b[i]}
+        if(best/w>.55&&(t-best)/(b.length-w)<.1){let t0=(at-.5-m.sync[0])%m.T;if(t0<0)t0+=m.T;return{m,t0:a+t0*ms}}}return null}
+    function begin(m,t0,o,kind){const g={m,fs,t0,o,ppm:0,U,V,n,kind,t:ev.now?.()??0,par:0};me.img=g;me.state='bild';g.next=8;ev.image?.(g);if(kind!=='vis'){fit(g);ev.redo?.(g)}}
+    function start(name){finish();begin(M[name],n,0,'hand')}
+    function finish(){const g=me.img;me.img=null;me.state='wartet';cand=null;if(!g)return;g.n=n;g.U=U.slice(0,n);g.V=V.slice(0,n);if(count(g)>=8)fit(g);ev.end?.(g);visAt=n;lateAt=n+10*fs}
+    function stop(){finish()}
+    function push(x){for(let i=0;i<x.length;i++){if(n>=X.length)room();const s=x[i];ph+=w0;if(ph>6.283185307179586)ph-=6.283185307179586;I[k]=I[k+N]=s*Math.cos(ph);Q[k]=Q[k+N]=-s*Math.sin(ph);k=(k+1)%N;let a=0,q=0;for(let j=0;j<N;j++){a+=h[j]*I[k+j];q+=h[j]*Q[k+j]}
+        const j=Math.max(0,n-D);U[j]=a*pi+q*pq;V[j]=q*pi-a*pq;pi=a;pq=q;X[n]=s;n++}
+      const step=Math.round(4*ms);for(;visAt+step<n-D;visAt+=step){const v=vis(visAt,!!me.img);if(v&&(!cand||v.q>cand.q))cand=v;if(cand&&visAt>cand.e+24*ms){const c=cand;cand=null;finish();begin(c.m,c.e+(c.m.lead||0)*ms,c.o,'vis')}}
+      const g=me.img;if(g){g.n=n-D;const L=count(g);if(L>=g.next){g.next=g.next<40?g.next*2:g.next+40;fit(g);ev.redo?.(g)}ev.line?.(g);if(L>=g.m.H/(g.m.rows||1)||g.kind!=='vis'&&L>20&&lost(g,L))finish()}
+      else if(n-lateAt>fs){lateAt=n;const l=late();if(l)begin(l.m,l.t0,0,'spät')}}
+    const lost=(g,L)=>{let c=0;for(let r=L-16;r<L;r++){const a=pos(g,r*g.m.T+g.m.sync[0]+g.m.sync[1]*.2);c+=Math.abs(mean(g.U,g.V,a,a+g.m.sync[1]*.6*ms,fs)-g.o-1200)<110}return c<6};
+    return me}
+  function mean(U,V,a,b,fs){let u=0,v=0;a=Math.max(0,Math.round(a));b=Math.max(a+1,Math.round(b));for(let i=a;i<b;i++){u+=U[i]||0;v+=V[i]||0}return 1750+Math.atan2(v,u)*fs/(2*Math.PI)}
+  const pos=(g,t)=>g.t0+t*g.fs/1000*(1+g.ppm*1e-6);
+  const count=g=>Math.max(0,Math.min(Math.floor((g.n-g.t0)/(g.m.T*g.fs/1000*(1+g.ppm*1e-6))),g.m.H/(g.m.rows||1)));
+  /* Zeilenimpulse ausrichten: Phase und Schräglage so wählen, dass die Impulse genau übereinander liegen */
+  function fit(g){const m=g.m,ms=g.fs/1000,L=count(g),H=[];if(L<6)return;const a=Math.max(0,g.t0-m.T*ms),e=Math.min(g.n,g.t0+(L+1)*m.T*ms*1.002),st=ms/2;const sm=i=>mean(g.U,g.V,i-6,i+7,g.fs);for(let i=a;i<e;i+=st)if(Math.abs(sm(i)-g.o-1200)<140)H.push((i-g.t0)/ms-m.sync[0]);
+    if(H.length<L*3)return;const R=g.kind==='vis'?25:m.T/2,B=2,nb=Math.ceil(2*R*B),w=Math.max(4,Math.round(m.sync[1]*B)),b=new Float32Array(nb),dp=Math.max(2,2e5/(m.T*L)),lim=L<30?300:1500;let best=-1,bp=0,bo=0;
+    for(let p=-lim;p<=lim;p+=dp){b.fill(0);const T=m.T*(1+p*1e-6);for(const x of H){let d=x-Math.round(x/T)*T+R;if(d>=0&&d<2*R)b[Math.floor(d*B)]++}let s=0;for(let i=0;i<w;i++)s+=b[i];for(let i=0;i+w<=nb;i++){const v=s-Math.abs(p)*1e-4;if(v>best){best=v;bp=p;bo=i/B-R}s+=(b[i+w]||0)-b[i]}}
+    if(best<L*w*.3)return;
+    /* Feinabgleich: Schwerpunkt jedes Impulses, Gerade durch alle Zeilen */
+    const T=m.T*(1+bp*1e-6),c=bo+m.sync[1]/2,P=new Map();for(const x of H){const r=Math.round((x-c)/T),d=x-r*T-c;if(Math.abs(d)<m.sync[1]/2+1.5){const q=P.get(r)||[0,0];q[0]+=d;q[1]++;P.set(r,q)}}
+    let pts=[...P].filter(([,q])=>q[1]>w*.6&&q[1]<w*1.5).map(([r,q])=>[r,q[0]/q[1]]),sl=0,ic=0;for(let k=0;k<3&&pts.length>5;k++){let sx=0,sy=0,xx=0,xy=0;const z=pts.length;for(const[x,y]of pts){sx+=x;sy+=y;xx+=x*x;xy+=x*y}sl=(z*xy-sx*sy)/(z*xx-sx*sx||1);ic=(sy-sl*sx)/z;pts=pts.filter(([x,y])=>Math.abs(y-ic-sl*x)<.6/(k+1)+.15)}
+    if(Math.abs(sl)>.05){sl=0}g.t0+=(bo+ic+.25)*ms;g.ppm=((T+sl)/m.T-1)*1e6;while(g.t0<0)g.t0+=m.T*ms;
+    if(g.kind!=='vis'){let u=0,v=0;for(let r=0;r<count(g);r++){const a=Math.round(pos(g,r*m.T+m.sync[0]+m.sync[1]*.3)),e=a+Math.round(m.sync[1]*.4*ms);for(let i=a;i<e;i++){u+=g.U[i]||0;v+=g.V[i]||0}}g.o=Math.max(-130,Math.min(130,1750+Math.atan2(v,u)*g.fs/(2*Math.PI)-1200))} // Verstimmung aus den Impulsen
+    if(m.type==='r36'){let d=0;for(let r=0;r<count(g);r++){const a=pos(g,r*150+100.6);d+=(mean(g.U,g.V,a,a+3.2*g.fs/1000,g.fs)-g.o>1900?1:-1)*(r%2?1:-1)}g.par=d<0?1:0}}
+  /* Zeile r (bei PD zwei Bildzeilen) in RGBA schreiben */
+  function chan(g,t,s,W,out){const a0=pos(g,t),dw=s*g.fs/1000/W,half=Math.max(dw/2,1.2);for(let x=0;x<W;x++){const c=a0+(x+.5)*dw;out[x]=clamp((mean(g.U,g.V,c-half,c+half,g.fs)-g.o-1500)*.31875)}
+    const e=W-({44:8,69:5}[s]||Math.ceil(.5*W/s));for(let x=e;x<W;x++)out[x]=out[e-1] // rechter Rand: in die letzte halbe Millisekunde wirkt schon der nächste Ton hinein, bei den Farben von Robot etwas länger
+    return out}
+  const yuv=(d,p,Y,R,B)=>{const y=298.082*(Y-16),r=R-128,b=B-128;d[p]=clamp((y+408.583*r)/256);d[p+1]=clamp((y-100.291*b-208.12*r)/256);d[p+2]=clamp((y+516.411*b)/256);d[p+3]=255};
+  function draw(g,r,d,base){const m=g.m,W=m.W,t=r*m.T,A=()=>new Float32Array(W);
+    if(m.type==='rgb'){const c=[A(),A(),A()];for(const[i,s]of m.ch)chan(g,t+s,m.s,W,c[i]);for(let x=0;x<W;x++){const p=base+x*4;d[p]=c[0][x];d[p+1]=c[1][x];d[p+2]=c[2][x];d[p+3]=255}return}
+    if(m.type==='pd'){const y=chan(g,t+22.08,m.s,W,A()),R=chan(g,t+22.08+m.s,m.s,W,A()),B=chan(g,t+22.08+2*m.s,m.s,W,A()),z=chan(g,t+22.08+3*m.s,m.s,W,A());for(let x=0;x<W;x++){yuv(d,base+x*4,y[x],R[x],B[x]);yuv(d,base+(W+x)*4,z[x],R[x],B[x])}return}
+    if(m.type==='r72'){const y=chan(g,t+12,138,W,A()),R=chan(g,t+156,69,W,A()),B=chan(g,t+231,69,W,A());for(let x=0;x<W;x++)yuv(d,base+x*4,y[x],R[x],B[x]);return}
+    const q=r+((r%2)^g.par?-1:1),y=chan(g,t+12,88,W,A()),mine=chan(g,t+106,44,W,A()),other=q>=0&&q<count(g)?chan(g,q*m.T+106,44,W,A()):new Float32Array(W).fill(128),isR=!((r%2)^g.par);for(let x=0;x<W;x++)yuv(d,base+x*4,y[x],isR?mine[x]:other[x],isR?other[x]:mine[x])}
+  /* Dauer einer Sendung in Sekunden, mit Kennung */
+  const secs=n=>{const m=M[n];return(910+(m.lead||0)+m.T*m.H/(m.rows||1))/1000};
+  /* Sendeton: rgb(x 0..1, y 0..1) -> [r,g,b] 0..255, Spitzenwert 0,3 */
+  function signal(fs,name,rgb,{skew=0,vis=true}={}){const m=M[name],S=[],add=(f,t)=>S.push([f,t]),hz=v=>1500+clamp(v)*800/255;
+    if(vis){add(1900,300);add(1200,10);add(1900,300);add(1200,30);let p=0;for(let i=0;i<7;i++){const b=m.vis>>i&1;p^=b;add(b?1100:1300,30)}add(p?1100:1300,30);add(1200,30)}
+    if(m.lead)add(1200,9);const px=(y,f,s)=>{for(let x=0;x<m.W;x++)add(hz(f(rgb((x+.5)/m.W,(y+.5)/m.H))),s/m.W)},Y=c=>16+(65.738*c[0]+129.057*c[1]+25.064*c[2])/256,R=c=>128+(112.439*c[0]-94.154*c[1]-18.285*c[2])/256,B=c=>128+(-37.945*c[0]-74.494*c[1]+112.439*c[2])/256;
+    for(let r=0;r<m.H/(m.rows||1);r++){if(m.type==='pd'){add(1200,20);add(1500,2.08);px(2*r,Y,m.s);px(2*r,R,m.s);px(2*r,B,m.s);px(2*r+1,Y,m.s)}
+      else if(m.type==='r36'){add(1200,9);add(1500,3);px(r,Y,88);add(r%2?2300:1500,4.5);add(1900,1.5);px(r,r%2?B:R,44)}
+      else if(m.type==='r72'){add(1200,9);add(1500,3);px(r,Y,138);add(1500,4.5);add(1900,1.5);px(r,R,69);add(2300,4.5);add(1500,1.5);px(r,B,69)}
+      else if(m.lead){add(1500,1.5);px(r,c=>c[1],m.s);add(1500,1.5);px(r,c=>c[2],m.s);add(1200,9);add(1500,1.5);px(r,c=>c[0],m.s)}
+      else{add(1200,4.862);add(1500,.572);px(r,c=>c[1],m.s);add(1500,.572);px(r,c=>c[2],m.s);add(1500,.572);px(r,c=>c[0],m.s);add(1500,.572)}}
+    let tot=0;for(const s of S)tot+=s[1];const o=new Float32Array(Math.floor(tot*fs/1000)),q=1000/fs*(1+skew*1e-6);let j=0,end=S[0][1],ph=0;for(let i=0;i<o.length;i++){const t=i*q;while(t>=end&&j<S.length-1)end+=S[++j][1];ph+=2*Math.PI*S[j][0]/fs;if(ph>6.283185307)ph-=6.283185307;o[i]=.3*Math.sin(ph)}return o}
+  return{Rx,M,count,draw,signal,secs}}
+/* ---------- Kleine Helfer ---------- */
+const $=id=>document.getElementById(id),pad=(n,w)=>String(n).padStart(w,'0'),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const mk=(tag,p={},...ch)=>{const e=Object.assign(document.createElement(tag),p);e.append(...ch);return e};
+/* Merkt sich Werte im Browser: store(name) liest, store(name, wert) schreibt */
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage[k]||'null');localStorage[k]=JSON.stringify(v)}catch{return null}};
+/* Zwischenwerte aus einer Tabelle mit Stützstellen [[x,y],…] */
+const lerp=(T,x)=>{if(x<=T[0][0])return T[0][1];for(let i=1;i<T.length;i++)if(x<=T[i][0]){const[a,b]=T[i-1],[c,d]=T[i];return b+(d-b)*(x-a)/(c-a)}return T[T.length-1][1]};
+/* Dekodieren und Takt laufen in eigenen Workern, damit die Seite dabei bedienbar bleibt */
+const blobWorker=src=>new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));
+/* ---------- Sprache ----------
+   Die App ist auf Deutsch geschrieben. Bei Englisch übersetzt ein Beobachter jeden neuen Text anhand der Liste EN ("deutsch => englisch").
+   {} steht für Eingesetztes, {r} bleibt unverändert, {k} sind Kilometer. Funktexte, Log und Eingaben werden nie übersetzt. */
+const EN=String.raw`Nicht verbunden => Not connected
+Baudrate => Baud rate
+Baudrate automatisch => Automatic baud rate
+FTX-1 einrichten => Set up FTX-1
+Verbinden => Connect
+Trennen => Disconnect
+FTX-1: Dieses Gerät ist nach Unterlagen eingebaut, aber noch nicht an einem echten Gerät getestet. Beginne mit Empfang und probiere das Senden zuerst mit wenig Leistung an einer Kunstantenne. => FTX-1: Support for this radio was built from documentation and has not been tested on a real one yet. Start with receiving, and try transmitting at low power into a dummy load first.
+FTX-1 für {} einrichten => Set up the FTX-1 for {}
+FTX-1 einschalten => Switch on the FTX-1
+(MAIN-Firmware ab 1.08) => (MAIN firmware 1.08 or later)
+und per USB-Kabel mit dem Computer verbinden. => and connect it to the computer with a USB cable.
+Oben „Verbinden“ wählen. Oft erscheinen zwei Anschlüsse; antwortet der eine nicht, nimm den anderen. Das Gerät erkennt die App selbst. => Choose “Connect” at the top. Two ports often appear; if one does not respond, use the other. The app detects the radio itself.
+„Empfang starten“, das Mikrofon erlauben und als Eingang das USB-Audiogerät des FTX-1 wählen. => Choose “Start receiving”, allow the microphone and select the USB audio device of the FTX-1 as input.
+Hier die Einstellungen ans Funkgerät schicken: => Send the settings to the radio here:
+{}-Einstellungen senden => Send {} settings
+Unter „Senden an“ den USB-Ausgang des FTX-1 wählen, meist „USB Audio Device“. => Under “Transmit to”, select the USB output of the FTX-1, usually “USB Audio Device”.
+SWR-Messung => SWR sweep
+Empfang starten => Start receiving
+Empfang stoppen => Stop receiving
+Kontrast => Contrast
+Wasserfall des Empfangstons => Waterfall of the received audio
+UTC-Zeit => UTC time
+Uhr ausgleichen => Correct clock
+nur CQ => CQ only
+Land => Country
+ADIF speichern => Save ADIF
+Mein Rufzeichen => My call sign
+Mein Feld => My grid
+z. B. {r} => e.g. {r}
+Per Standort ermitteln => Detect from location
+Mein Feld per Standort ermitteln => Detect my grid from location
+Senden freigeben => Enable transmit
+CQ rufen => Call CQ
+Stopp => Stop
+Sendesignal => Transmit signal
+Tonhöhe im Wasserfall (Hz) => Tone position in waterfall (Hz)
+Tonpegel zum Funkgerät => Audio level to radio
+Automatisch einpegeln => Set level automatically
+Die Anzeige ist nur während des Sendens aktiv. Bleib dabei am Gerät. => The meter is only active while transmitting. Stay at the radio.
+Audiogeräte => Audio devices
+Empfang von => Receive from
+Senden an => Transmit to
+Erst „Empfang starten“ => “Start receiving” first
+Ausgänge neu suchen => Search outputs again
+Schnellwahl => Quick settings
+Reset zu SSB-Sprechfunk => Reset to SSB voice
+Stand vor {} wiederherstellen => Restore state before {}
+SWR-Messreihe => SWR sweep
+Von (MHz) => From (MHz)
+Bis (MHz) => To (MHz)
+Punkte => Points
+Leistung => Power
+Messung starten => Start sweep
+Messung stoppen => Stop sweep
+Sendet an jedem Punkt einen Ton von etwa einer Sekunde. Hör vorher kurz rein, ob der Bereich frei ist, und miss nur auf Bändern, für die deine Klasse gilt. => Transmits a tone of about one second at each point. Listen first to check that the range is clear, and only measure on bands your licence covers.
+Unter der gestrichelten Linie (SWR 2) passt die Antenne gut. => Below the dashed line (SWR 2) the antenna is a good match.
+Werte als Tabelle => Values as a table
+Als CSV speichern => Save as CSV
+Senden => Transmit
+Quellen und Lizenzen => Sources and licences
+Entstehung: => Origin:
+Idee und Test von Johannes Osterberg, DN9ABC. Programmiert mit Claude Code (Claude Opus 5.6). => Idea and testing by Johannes Osterberg, DN9ABC. Programmed with Claude Code (Claude Opus 5.6).
+Steuerung: => Radio control:
+SWR-Umrechnung: => SWR conversion:
+Stützwerte aus => reference values from
+, Datei von Terrell Deppe KJ5HST, LGPL 2.1 oder neuer. => , file by Terrell Deppe KJ5HST, LGPL 2.1 or later.
+Länder: => Countries:
+eigene Tabelle, abgeglichen mit => own table, checked against
+von Jim Reisert AD1C. => by Jim Reisert AD1C.
+Protokoll, Kommandos, Fehlerkorrektur-Tabellen und Wörterbuch aus => Protocol, commands, error correction tables and dictionary from
+von Jordan Sherer KN4CRD und Mitwirkenden, GPL 3. Encoder und Decoder sind danach neu in JavaScript geschrieben. => by Jordan Sherer KN4CRD and contributors, GPL 3. The encoder and decoder were rewritten in JavaScript based on it.
+Zuhören: => Listen:
+Wähle ein Band und starte den Empfang. Nach und nach erscheinen links Nachrichten. => Choose a band and start receiving. Messages gradually appear on the left.
+Jemanden rufen: => Call someone:
+Klicke eine Station an. Sie steht dann bei „An“. Mit „Wie hörst du mich?“ fragst du nach deinem Signal. Viele Stationen antworten darauf automatisch. => Click a station. It then appears under “To”. “How do you hear me?” asks about your signal. Many stations answer this automatically.
+Schreiben: => Write:
+Tippe deinen Text und drücke Enter. Schreib kurz, die Sendezeit steht darunter. Antworte erst, wenn die Gegenstation fertig ist (kein „…“ mehr am Ende). => Type your text and press Enter. Keep it short; the transmit time is shown below. Only reply once the other station has finished (no “…” left at the end).
+Selbst rufen: => Call yourself:
+„CQ rufen“ sucht jemanden zum Funken. „Heartbeat“ ist nur ein Lebenszeichen, darauf kommen oft automatische Empfangsberichte. => “Call CQ” looks for someone to talk to. “Heartbeat” is just a sign of life, often answered by automatic signal reports.
+Verabschieden: => Say goodbye:
+Mit „73, Tschüss“ beendest du das Gespräch. Das QSO kommt dann von selbst ins Log. => “73, bye” ends the conversation. The QSO is then logged automatically.
+Beispiel: => Example:
+„CQ CQ CQ JO62“, dann „DN9XYZ SNR -12“ (ich höre dich mit −12 dB), „DN9XYZ HALLO, HIER JOHANNES AUS BERLIN“, „DN9XYZ 73“. => “CQ CQ CQ JO62”, then “DN9XYZ SNR -12” (I hear you at −12 dB), “DN9XYZ HELLO, JOHANNES HERE IN BERLIN”, “DN9XYZ 73”.
+Alles ist öffentlich lesbar. Sende nur auf Bändern, für die deine Klasse gilt, und bleib beim Senden am Gerät. => Everything can be read publicly. Only transmit on bands your licence covers, and stay at the radio while transmitting.
+nur CQ und an mich => only CQ and to me
+ohne Heartbeats => hide heartbeats
+Nachricht => Message
+Gespräch => Conversation
+An => To
+Rufzeichen, leer = an alle => Call sign, empty = to everyone
+Gesprächsverlauf => Conversation history
+Stationen ( => Stations (
+Meine Station => My station
+Geschwindigkeit => Speed
+Automatisch antworten => Reply automatically
+Mein Info-Text (Antwort auf INFO?) => My info text (reply to INFO?)
+Weitere Einstellungen => More settings
+CQ-Ruf => CQ call
+CQ DX (weit weg) => CQ DX (far away)
+CQ QRP (wenig Leistung) => CQ QRP (low power)
+CQ wiederholen => Repeat CQ
+aus => off
+alle {} Minuten => every {} minutes
+Heartbeat wiederholen => Repeat heartbeat
+Mein Status (Antwort auf STATUS?) => My status (reply to STATUS?)
+Meine Gruppen => My groups
+Diesen Rufzeichen nie automatisch antworten => Never reply automatically to these call signs
+Heartbeats anderer automatisch beantworten => Answer other stations' heartbeats automatically
+Nur zusammen mit „Automatisch antworten“ und nicht während eines Gesprächs. => Only together with “Reply automatically”, and not during a conversation.
+Ton, wenn mich jemand ruft => Sound when someone calls me
+Alle Geschwindigkeiten empfangen => Receive all speeds
+Schreibfehler: {} => Write error: {}
+Das Funkgerät hat den Befehl {r} abgelehnt. Er ist in dieser Betriebsart oder Ausstattung nicht verfügbar. => The radio rejected the command {r}. It is not available in this mode or configuration.
+Funkgerät antwortet nicht => Radio not responding
+Verbunden => Connected
+Verbindung verloren: {} => Connection lost: {}
+Es wurde kein Anschluss gewählt. => No port was selected.
+Wähle im Fenster von Chrome einen Eintrag „CP2105 Dual USB to UART Bridge Controller“ und klicke auf „Verbinden“. Beide Einträge funktionieren. => In the Chrome window, select an entry named “CP2105 Dual USB to UART Bridge Controller” and click “Connect”. Both entries work.
+Ist die Liste leer, ist das USB-Kabel nicht verbunden oder das FTX-1 ausgeschaltet. => If the list is empty, the USB cable is not connected or the FTX-1 is switched off.
+Erscheint gar kein Fenster, öffne die Seite in Google Chrome oder Microsoft Edge. => If no window appears at all, open the page in Google Chrome or Microsoft Edge.
+Suche Funkgerät mit {} Baud … => Looking for radio at {} baud …
+Der Anschluss lässt sich nicht öffnen. Läuft ein anderes Programm (z. B. WSJT-X), das ihn belegt? => The port cannot be opened. Is another program (e.g. WSJT-X) using it?
+Verbunden, {} Baud => Connected, {} baud
+Dieses Gerät (ID {r}) kennt die App nicht. => The app does not know this radio (ID {r}).
+Ist das Funkgerät eingeschaltet und beim FTX-1 die MAIN-Firmware mindestens 1.08? => Is the radio switched on and, for the FTX-1, is the MAIN firmware at least 1.08?
+Icom: Steht die CI-V-Adresse auf Werkseinstellung? => Icom: Is the CI-V address at its factory setting?
+Zeigt das Gerät mehrere Anschlüsse? Probiere auch den anderen. => Does the radio show several ports? Try the other one too.
+Frequenz außerhalb des Bereichs 0,03 bis 470 MHz. => Frequency outside the range 0.03 to 470 MHz.
+über 5 => above 5
+Sendet => Output
+Sendeleistung => Transmit power
+{} MHz, Ton {} Hz => {} MHz, tone {} Hz
+Audioeingang nicht verfügbar => Audio input not available
+Eingang {} => Input {}
+unbekannter Eingang => unknown input
+Der Empfang kommt gerade von „{}“, nicht vom FTX-1. Wähle unter „Empfang von“ das „USB Audio Device“. => Audio is currently coming from “{}”, not from the FTX-1. Select “USB Audio Device” under “Receive from”.
+Der Audioeingang wurde getrennt. => The audio input was disconnected.
+Der Browser darf nicht auf den Audioeingang zugreifen. Erlaube das Mikrofon für diese Seite und in den macOS-Einstellungen für Chrome. => The browser is not allowed to use the audio input. Allow the microphone for this page, and for Chrome in the macOS settings.
+Audioeingang lässt sich nicht öffnen: {} => Cannot open audio input: {}
+Band gewechselt. Setze „Senden freigeben“ neu, wenn du hier senden willst. => Band changed. Tick “Enable transmit” again if you want to transmit here.
+Band gewechselt, Senden gestoppt. => Band changed, transmission stopped.
+Die SWR-Messung läuft noch. => The SWR sweep is still running.
+Trage zuerst dein Rufzeichen und dein Feld (z. B. JO62) ein. => Enter your call sign and grid (e.g. JO62) first.
+Starte zuerst den Empfang. => Start receiving first.
+Zum Senden muss das Funkgerät verbunden sein. => The radio must be connected to transmit.
+Setze zuerst das Häkchen bei „Senden freigeben“. => Tick “Enable transmit” first.
+Wähle unter „Senden an“ den USB-Ausgang des FTX-1. => Select the USB output of the FTX-1 under “Transmit to”.
+QSO mit {r} beendet. => QSO with {r} finished.
+Gestoppt. => Stopped.
+Gestoppt => Stopped
+Der Sendeton lässt sich nicht ausgeben: {} => The transmit audio cannot be played: {}
+Dieser Browser kann den Ausgang nicht wählen. => This browser cannot select the output.
+Senden nach Zeitlimit beendet. => Transmission ended at the time limit.
+Das Funkgerät ist nicht verbunden. => The radio is not connected.
+Das FTX-1 antwortet nicht, deshalb wird nicht gesendet. => The FTX-1 is not responding, so nothing is transmitted.
+Das FTX-1 steht auf einem anderen Band, deshalb wird nicht gesendet. => The FTX-1 is on a different band, so nothing is transmitted.
+Das FTX-1 lässt sich nicht auf {} DATA-U stellen, deshalb wird nicht gesendet. => The FTX-1 cannot be set to {} DATA-U, so nothing is transmitted.
+Das FTX-1 stand auf {} und wurde vor dem Senden auf {} DATA-U gestellt. => The FTX-1 was on {} and was set to {} DATA-U before transmitting.
+Senden gestoppt: Das FTX-1 meldet zu hohes SWR. => Transmission stopped: the FTX-1 reports a high SWR.
+Das FTX-1 meldet zu hohes SWR. Prüfe Antenne, Kabel und Tuner, bevor du wieder sendest. => The FTX-1 reports a high SWR. Check antenna, cable and tuner before transmitting again.
+Empfang beendet. => Receiving stopped.
+Senden ist nicht mehr freigegeben. => Transmitting is no longer enabled.
+Uhr ausgeglichen ({}) => Clock corrected ({})
+Gilt bis zum Neuladen der Seite => Applies until the page is reloaded
+Hier senden auch {}-Stationen, diese App kann sie nicht lesen => {} stations also transmit here, this app cannot read them
+{}, sendet auf {} DATA-U => {}, TX on {} DATA-U
+Farben und Klicks => Colours and clicks
+Wasserfall => Waterfall
+Steht das Gerät woanders, stellt die App es vor dem Senden darauf zurück. => If the radio is set elsewhere, the app returns it there before transmitting.
+Verbinde zuerst das Funkgerät. => Connect the radio first.
+Senden für die Einrichtung gestoppt. => Transmission stopped for setup.
+Wird übertragen … => Sending …
+{}: bitte am Gerät einstellen => {}: please set this on the radio
+Betriebsart DATA-U => Mode DATA-U
+Bandbreite 3000 Hz => Bandwidth 3000 Hz
+Sendeton kommt von USB (MOD SOURCE) => Transmit audio comes from USB (MOD SOURCE)
+PTT nur per CAT, nicht über RTS/DTR (RPTT SELECT) => PTT by CAT only, not by RTS/DTR (RPTT SELECT)
+Rauschminderung aus => Noise reduction off
+Noise Blanker aus => Noise blanker off
+Auto-Notch aus => Auto notch off
+Senden auf MAIN => Transmit on MAIN
+Split aus => Split off
+Eigene Daten geändert, Senden gestoppt. => Your own details changed, transmission stopped.
+Dieser Browser kann den Standort nicht ermitteln. => This browser cannot detect the location.
+Standort wird ermittelt … => Detecting location …
+Dein Feld {r} stimmt schon. => Your grid {r} is already correct.
+Dein Feld ist {r}. => Your grid is {r}.
+Der Standort ist nicht freigegeben. Erlaube ihn in Chrome für diese Seite und in den macOS-Einstellungen unter „Datenschutz & Sicherheit“, „Ortungsdienste“ für Google Chrome. => Location access is not allowed. Allow it for this page in Chrome, and for Google Chrome in the macOS settings under “Privacy & Security”, “Location Services”.
+Der Standort war nicht zu ermitteln. Prüfe, ob WLAN und Ortungsdienste an sind, oder trag das Feld von Hand ein. => The location could not be detected. Check that Wi-Fi and Location Services are on, or enter the grid by hand.
+Pegelt sich bei der nächsten Sendung ein. => The level will be set during the next transmission.
+Von Hand: so hoch, dass „Sendet“ ausschlägt, aber ALC kaum. => Manual: high enough that “Output” moves, but ALC hardly does.
+Eingepegelt. => Level set.
+ALC bleibt hoch, obwohl der Ton ganz leise ist. Am FTX-1 USB MOD GAIN senken. => ALC stays high although the audio is very quiet. Lower USB MOD GAIN on the FTX-1.
+ALC zu hoch, Ton wird leiser. => ALC too high, lowering the audio.
+Es geht keine Leistung raus. Prüfe „Senden an“ und die {}-Einstellungen unter „FTX-1 einrichten“. => No power is going out. Check “Transmit to” and the {} settings under “Set up FTX-1”.
+Eingepegelt, Ton steht auf Maximum. => Level set, audio is at maximum.
+Pegelt ein, Ton wird lauter. => Setting the level, raising the audio.
+Messung gestoppt, Senden ist nicht mehr freigegeben. => Sweep stopped, transmitting is no longer enabled.
+Tonausgänge nicht lesbar: {} => Cannot read audio outputs: {}
+Bitte wählen => Please select
+Kein Ausgang gefunden => No output found
+Ausgang ohne Namen => Unnamed output
+Standardausgang des Mac => Default output of the Mac
+Wähle den Eintrag des FTX-1, meist „USB Audio Device“. => Select the entry of the FTX-1, usually “USB Audio Device”.
+Chrome gibt die Tonausgänge nicht frei. Öffne die App unter „{r}“ oder starte sie mit „{r}“. => Chrome does not reveal the audio outputs. Open the app at “{r}” or start it with “{r}”.
+Chrome gibt die Ausgänge erst frei, wenn das Mikrofon erlaubt ist. Klicke auf „Empfang starten“ und wähle „Bei jedem Besuch zulassen“. => Chrome only reveals the outputs once the microphone is allowed. Click “Start receiving” and choose “Allow on every visit”.
+Mikrofonzugriff fehlt, deshalb zeigt Chrome keine Ausgänge ({}). => Microphone access is missing, so Chrome shows no outputs ({}).
+Stelle in den macOS-Einstellungen unter „Ton“ die Ausgabe auf „USB Audio Device“, sonst kommt der Ton aus den Lautsprechern. => Set the output to “USB Audio Device” in the macOS settings under “Sound”, otherwise the audio comes out of the speakers.
+Tonausgang gewechselt, Senden gestoppt. => Audio output changed, transmission stopped.
+SSB eingestellt: {} MHz, {}, Standardbandbreite. => SSB set: {} MHz, {}, default bandwidth.
+Dieser Bereich ist nicht als SSB-Band hinterlegt, bitte Frequenz prüfen. => This range is not stored as an SSB band, please check the frequency.
+Das Funkgerät hat die Betriebsart nicht übernommen. => The radio did not accept the mode.
+{} eingestellt: {} MHz, DATA-U. => {} set: {} MHz, DATA-U.
+Nicht übernommen: {}. Bitte am Gerät prüfen. => Not accepted: {}. Please check on the radio.
+Wiederhergestellt: {} MHz, {}. => Restored: {} MHz, {}.
+Einstellungen werden zurückgestellt … => Restoring settings …
+Das Funkgerät hat die Frequenz {} MHz nicht übernommen. => The radio did not accept the frequency {} MHz.
+FTX-1: Die SWR-Messung ist an diesem Gerät noch nicht getestet, die Werte sind nur ungefähr. Schalte vorher den eingebauten Antennentuner aus, sonst misst du ihn mit. Beobachte die ersten Punkte und stoppe, wenn etwas nicht stimmt. => FTX-1: The SWR sweep has not been tested on this radio yet, and the values are only approximate. Switch off the built-in antenna tuner first, otherwise you measure it as well. Watch the first points and stop if something looks wrong.
+{r} (ungetestet) => {r} (untested)
+Beende zuerst die laufende Sendung. => End the current transmission first.
+Wähle im Reiter „{}“ unter „Senden an“ den USB-Ausgang des FTX-1. => On the “{}” tab, select the USB output of the FTX-1 under “Transmit to”.
+Das Funkgerät ist noch beschäftigt, versuch es gleich noch einmal. => The radio is still busy, try again in a moment.
+Der Bereich muss von niedrig nach hoch gehen und ganz in einem Amateurfunkband liegen. => The range must go from low to high and lie entirely within one amateur band.
+Messung wird vorbereitet … => Preparing sweep …
+Das Funkgerät hat die Einstellungen für die Messung nicht übernommen. => The radio did not accept the settings for the sweep.
+Das Funkgerät hat die Messleistung nicht übernommen. => The radio did not accept the sweep power.
+Punkt {} von {}: {} MHz mit {} W => Point {} of {}: {} MHz at {} W
+Es kommt zu wenig Leistung für eine Messung an. Wähle eine Stufe mehr Leistung. Hilft das nicht, sende auf dem Band einmal normal {}, damit sich der Ton einpegelt, und prüfe dort „Senden an“. => Too little power is arriving for a measurement. Choose the next power step up. If that does not help, transmit {} normally once on this band so the audio level is set, and check “Transmit to” there.
+Dreimal hintereinander zu hohes SWR, Messung gestoppt. Prüfe die Antenne oder miss einen kleineren Bereich. => High SWR three times in a row, sweep stopped. Check the antenna or measure a smaller range.
+Messung abgebrochen: {} => Sweep aborted: {}
+Verbindung getrennt, Messung beendet. => Connection lost, sweep ended.
+Bestes SWR {} bei {} MHz. => Best SWR {} at {} MHz.
+Bestes SWR über 5 bei {} MHz. => Best SWR above 5 at {} MHz.
+Achtung: Frequenz, Betriebsart und Leistung bitte am Gerät prüfen, sie wurden nicht vollständig zurückgestellt. => Caution: please check frequency, mode and power on the radio, they were not fully restored.
+zu hoch => too high
+SWR zu hoch => SWR too high
+SWR über 5 => SWR above 5
+SWR über der Frequenz, Werte in der Tabelle darunter => SWR versus frequency, values in the table below
+{} bei {} => {} at {}
+Messung gestoppt. => Sweep stopped.
+Messung gestoppt, weil die Seite in den Hintergrund ging. => Sweep stopped because the page went to the background.
+Senden gestoppt, weil du zur SWR-Messung gewechselt hast. => Transmission stopped because you switched to the SWR sweep.
+Messung gestoppt, weil du zu {} gewechselt hast. => Sweep stopped because you switched to {}.
+Bitte öffne die App unter „{r}“ oder starte sie mit „{r}“. Nur dann merkt sich Chrome die Mikrofon-Erlaubnis, die auch für den Tonausgang nötig ist. => Please open the app at “{r}” or start it with “{r}”. Only then does Chrome remember the microphone permission, which is also needed for the audio output.
+Erklärung: {} => Explanation: {}
+Stellt das Funkgerät auf die übliche {}-Frequenz dieses Bands und auf DATA-U. Tagsüber gehen meist 20 bis 10 m gut, abends und nachts eher 80 bis 30 m. => Sets the radio to the usual {} frequency of this band and to DATA-U. 20 to 10 m usually work well during the day, 80 to 30 m in the evening and at night.
+Höher macht schwache Signale im Wasserfall deutlicher. Auf den Empfang hat das keinen Einfluss. => Higher makes weak signals in the waterfall clearer. It does not affect reception.
+Ohne dieses Häkchen sendet die App nie. Häkchen weg stoppt eine laufende Sendung sofort. Bei jedem Bandwechsel geht es von selbst aus. => Without this tick the app never transmits. Removing it stops a transmission immediately. It switches off by itself at every band change.
+Tonhöhe => Tone position
+Deine Position im Wasserfall. Such dir eine freie Lücke, am einfachsten per Klick in den Wasserfall. => Your position in the waterfall. Find a free gap, most easily by clicking the waterfall.
+Tonpegel => Audio level
+Wie laut der {}-Ton ins Funkgerät geht. Zu leise: wenig Leistung. Zu laut: verzerrtes Signal, das andere stört. => How loud the {} audio goes into the radio. Too quiet: little power. Too loud: a distorted signal that disturbs others.
+Stellt den Tonpegel während deiner normalen Sendungen anhand von Leistung und ALC ein und merkt ihn sich je Band. Verschiebst du den Regler von Hand, schaltet sich die Automatik aus. => Sets the audio level during your normal transmissions based on power and ALC and remembers it per band. Moving the slider by hand switches this off.
+Die Übersteuerungsbremse des Funkgeräts. Bei {} soll sie kaum ausschlagen, sonst ist der Ton zu laut. => The radio's overload protection. With {} it should hardly move, otherwise the audio is too loud.
+Die Obergrenze in Watt. {} sendet 13 Sekunden am Stück, deshalb lieber moderat. Oft reichen wenige Watt. => The upper limit in watts. {} transmits for 13 seconds at a time, so keep it moderate. A few watts are often enough.
+Zeigt, ob wirklich Leistung aus dem Funkgerät kommt. Bleibt der Balken beim Senden leer, prüfe „Senden an“. Wie viel Watt es höchstens sind, legst du mit dem Regler Sendeleistung fest. => Shows whether power is really coming out of the radio. If the bar stays empty while transmitting, check “Transmit to”. The transmit power slider sets the maximum in watts.
+Wie gut die Antenne passt: 1,0 ist ideal, bis 2 gut, über 3 solltest du nicht senden. Der Wert ist ungefähr umgerechnet, genau ist die Anzeige am Funkgerät. Meldet das Gerät ein zu hohes SWR, stoppt die App das Senden. => How well the antenna matches: 1.0 is ideal, up to 2 is good, above 3 you should not transmit. The value is an approximate conversion; the radio's own display is accurate. If the radio reports a high SWR, the app stops transmitting.
+Hier muss das „USB Audio Device“ stehen, das ist der Ton aus dem Funkgerät. => This must be the “USB Audio Device”, the audio from the radio.
+Auch hier gehört das „USB Audio Device“ hin. Sonst kommt der {}-Ton aus den Lautsprechern statt ins Funkgerät. => This must also be the “USB Audio Device”. Otherwise the {} audio comes out of the speakers instead of going to the radio.
+SSB und {} stellen Frequenz und Betriebsart passend zum Band ein. „Stand vor {}“ holt die Einstellungen zurück, die vor {} galten. => SSB and {} set frequency and mode to suit the band. “Restore state before {}” brings back the settings used before {}.
+Sendet an vielen Stellen im Band einen kurzen Ton mit der gewählten kleinen Leistung und zeichnet daraus die SWR-Kurve deiner Antenne. Das wird wirklich ausgesendet: Hör vorher, ob das Band frei ist, und nenne dein Rufzeichen. Danach stellt die App Frequenz, Betriebsart und Leistung zurück. Die Werte sind ungefähr, die Lage des besten Punkts ist aussagekräftiger als die genaue Zahl. => Transmits a short tone at many points in the band with the low power you selected and draws the SWR curve of your antenna. This really goes on air: listen first to check that the band is clear, and give your call sign. Afterwards the app restores frequency, mode and power. The values are approximate; the position of the best point tells you more than the exact number.
+Schnell => Fast
+Langsam => Slow
+Schnell ({}) => Fast ({})
+Langsam ({}) => Slow ({})
+{r} hat dir geantwortet, Wiederholung beendet. => {r} answered you, repeating stopped.
+{r} hat gefragt, während noch gesendet wird. Bitte von Hand antworten. => {r} asked something while you were still transmitting. Please reply by hand.
+{r} steht im Log. => {r} is in the log.
+Das Wörterbuch wird noch geladen. => The dictionary is still loading.
+Es wird noch gesendet. => Still transmitting.
+Automatische Antwort an {r} => Automatic reply to {r}
+Gesendet. => Sent.
+Sendezeit etwa {} Sekunden ({} Durchgang) => Transmit time about {} seconds ({} cycle)
+Sendezeit etwa {} Sekunden ({} Durchgänge) => Transmit time about {} seconds ({} cycles)
+Sendezeit etwa {} Minuten ({} Durchgänge) => Transmit time about {} minutes ({} cycles)
+unter 100 km => under 100 km
+ca. {k} km => approx. {k} km
+gerade eben => just now
+vor {} min => {} min ago
+vor {} h => {} h ago
+{} neu => {} new
+Hier erscheint, wen du hörst. => Stations you hear appear here.
+du => you
+Noch nichts von oder an {r}. => Nothing from or to {r} yet.
+Klick links auf eine Nachricht oder rechts auf eine Station. Ohne Auswahl siehst du hier alles, was an dich geht. => Click a message or a station. With nothing selected, you see everything addressed to you here.
+Lebenszeichen, meist 500 bis 1000 Hz => Signs of life, usually 500 to 1000 Hz
+CQ und Gespräche, meist 1000 bis 2500 Hz => CQ and conversations, usually 1000 to 2500 Hz
+Sendet Teil {} von {}: {r} => Transmitting part {} of {}: {r}
+Weiter mit Teil {} von {}: {r} => Continuing with part {} of {}: {r}
+Startet im nächsten Durchgang: {r} => Starts in the next cycle: {r}
+Wiederholung beendet. => Repeating stopped.
+Wiederholung nach 60 Minuten beendet. => Repeating stopped after 60 minutes.
+Nächster CQ-Ruf in {} Minuten => Next CQ call in {} minutes
+Nächster CQ-Ruf in {} s => Next CQ call in {} s
+Nächster Heartbeat in {} Minuten => Next heartbeat in {} minutes
+Nächster Heartbeat in {} s => Next heartbeat in {} s
+Schreib zuerst einen Text. => Write a text first.
+Wie hörst du mich? => How do you hear me?
+Rapport geben => Send report
+Wo bist du? => Where are you?
+Wen hörst du? => Who do you hear?
+Bitte wiederholen => Please repeat
+Verstanden => Understood
+73, Tschüss => 73, bye
+{r} wurde noch nicht empfangen, es gibt keinen Messwert. => {r} has not been received yet, so there is no reading.
+Rufzeichen nicht kodierbar. => Call sign cannot be encoded.
+Text nicht kodierbar. => Text cannot be encoded.
+Stationen => Stations
+Rufen => Calling
+Gilt für dein Senden. Normal ist üblich. Schnell und Turbo brauchen ein stärkeres Signal, Langsam kommt auch bei sehr schwachem Signal durch. => Applies to your transmissions. Normal is the usual choice. Fast and Turbo need a stronger signal, Slow gets through even with a very weak one.
+Beantwortet nur Fragen, die direkt an dich gehen: Rapport, Feld, wen du hörst, Info-Text, Status, Wiederholung und Empfangsbestätigung für MSG. Dafür muss „Senden freigeben“ gesetzt sein. Bleib dabei am Gerät. => Only answers questions sent directly to you: report, grid, who you hear, info text, status, repeat, and acknowledgement of MSG. “Enable transmit” must be ticked for this. Stay at the radio.
+Beginnt, wenn du „CQ rufen“ drückst. Es endet, sobald dir jemand antwortet, du stoppst oder das Band wechselst, spätestens nach 60 Minuten. Bleib dabei am Gerät. => Starts when you press “Call CQ”. It ends as soon as someone answers, you stop or change band, and after 60 minutes at the latest. Stay at the radio.
+Beginnt, wenn du „Heartbeat“ drückst, und endet wie beim CQ. Empfangsberichte auf den Heartbeat beenden es nicht. => Starts when you press “Heartbeat” and ends the same way as CQ. Signal reports to the heartbeat do not end it.
+Rundrufe an eine Gruppe beginnen mit @, zum Beispiel @DL. Nachrichten an deine Gruppen werden rot markiert. Automatisch beantwortet werden sie nicht. => Broadcasts to a group start with @, for example @DL. Messages to your groups are marked red. They are not answered automatically.
+Ein QSO landet hier von selbst, sobald ihr euch geschrieben habt und einer 73 oder SK sendet. Sonst nimm „QSO ins Log“. Die Einträge bleiben in diesem Browser gespeichert. Mit ADIF nimmst du sie in andere Logprogramme mit. => A QSO is added here automatically once you have written to each other and one of you sends 73 or SK. Otherwise use “Log QSO”. Entries stay stored in this browser. Use ADIF to take them to other logging programs.
+Dein Standort als vierstelliger Locator, zum Beispiel JO62 für Berlin. Das Symbol daneben ermittelt ihn über den Standort deines Computers. Er wird beim Anrufen mitgesendet. => Your location as a four-character locator, for example JO62 for Berlin. The symbol next to it detects it from your computer's location. It is sent along when you call.
+Der Text braucht {} Minuten. Bitte kürzer als 5 Minuten halten. => The text takes {} minutes. Please keep it under 5 minutes.
+Rohwert {} => Raw value {}
+Beim ersten Senden pegelt die App den Ton automatisch ein. => The app sets the audio level automatically during the first transmission.
+Bleibt der Balken „Sendet“ trotzdem leer, am FTX-1 unter RADIO SETTING, MODE DATA den Wert USB MOD GAIN anpassen. => If the “Output” bar still stays empty, adjust USB MOD GAIN on the FTX-1 under RADIO SETTING, MODE DATA.
+Mein Funkgerät => My radio
+Diese Punkte stellt der Knopf ein: => The button sets these items:
+DATA-Betrieb für Programme (DATA MODE = OTHERS) => DATA mode for programs (DATA MODE = OTHERS)
+Sendeton kommt von hinten (DATA IN SELECT = REAR) => Transmit audio comes from the rear (DATA IN SELECT = REAR)
+Hinterer Eingang ist USB (DATA PORT SELECT = USB) => Rear input is USB (DATA PORT SELECT = USB)
+PTT nicht über RTS/DTR (DATA PTT SELECT = DAKY) => PTT not by RTS/DTR (DATA PTT SELECT = DAKY)
+Sendeton kommt von hinten (DATA MOD SOURCE = REAR) => Transmit audio comes from the rear (DATA MOD SOURCE = REAR)
+Hinterer Eingang ist USB (REAR SELECT = USB) => Rear input is USB (REAR SELECT = USB)
+PTT nicht über RTS/DTR (RPTT SELECT = DAKY) => PTT not by RTS/DTR (RPTT SELECT = DAKY)
+Sendeton kommt von USB (MOD SOURCE = USB) => Transmit audio comes from USB (MOD SOURCE = USB)
+PTT nicht über RTS/DTR (RPTT SELECT = OFF) => PTT not by RTS/DTR (RPTT SELECT = OFF)
+Sendeton kommt von USB (DATA MOD = USB) => Transmit audio comes from USB (DATA MOD = USB)
+Senden nicht über RTS/DTR (USB SEND = OFF) => Transmit not by RTS/DTR (USB SEND = OFF)
+Schmalfilter aus (NAR) => Narrow filter off (NAR)
+Von Hand prüfen: Im Menü des FTX-1 muss USB SEND auf OFF stehen. => Check by hand: USB SEND must be OFF in the menu of the FTX-1.
+Kein Funkgerät antwortet. Bitte prüfen: => No radio is responding. Please check:
+Ist das Funkgerät eingeschaltet? => Is the radio switched on?
+Nutzung auf eigene Gefahr. Ich hafte nicht für Schäden, die durch die Nutzung dieser App entstehen, zum Beispiel an Funkgerät, Endstufe, Antenne oder Computer. Das gilt nicht bei Vorsatz oder grober Fahrlässigkeit und nicht, soweit das Gesetz eine Haftung zwingend vorschreibt. => Use at your own risk. I am not liable for any damage resulting from the use of this app, for example to your radio, amplifier, antenna or computer. This does not apply to intent or gross negligence, or where liability is mandatory by law.
+Lautsprecher: aus => Speaker: off
+Lautsprecher: an => Speaker: on
+Lautstärke am Funkgerät => Volume on the radio
+Lautsprecher am Funkgerät ein- oder ausschalten => Turn the radio’s speaker on or off
+Display dunkel => Dim display
+Display hell => Restore display
+Bildschirm am Funkgerät dunkel oder wieder hell stellen => Dim the radio’s screen or make it bright again
+Stellt nur den Bildschirm am Funkgerät auf die kleinste Helligkeit, die LEDs bleiben an. Beim Trennen kommt deine Helligkeit zurück. => Sets only the radio’s screen to the lowest brightness, the LEDs stay on. When you disconnect, your brightness comes back.
+Computer beim Empfang wach halten => Keep the computer awake while receiving
+Wach halten => Keep awake
+Bildschirm und Computer gehen nicht in den Ruhezustand, solange der Empfang läuft und diese Seite sichtbar ist. => The screen and computer do not go to sleep while receiving is running and this page is visible.
+Betriebsart => Mode
+Stufe 1 => Level 1
+Lizenz: => License:
+GNU General Public License 3 => GNU General Public License 3
+oder neuer. Du darfst dieses Programm nutzen, ändern und unter derselben Lizenz weitergeben. => or later. You may use, change and share this program under the same license.
+CAT-Befehle nach dem „FTX-1 CAT Operation Reference Manual“ von Yaesu, abgeglichen mit einem echten Gerät. Andere Geräte von Yaesu, Icom, Kenwood und Elecraft: Befehle und Umrechnungen nach dem freien Projekt => CAT commands from Yaesu's “FTX-1 CAT Operation Reference Manual”, checked against a real radio. Other radios by Yaesu, Icom, Kenwood and Elecraft: commands and conversions from the free project
+, Menünummern nach den Handbüchern der Hersteller und dem freien Programm wfview, nicht an echten Geräten getestet. => , menu numbers from the manufacturers' manuals and the free program wfview, not tested on real radios.
+Dieser Browser unterstützt kein Web Serial. Öffne die Seite in Google Chrome oder Microsoft Edge auf dem Computer. => This browser does not support Web Serial. Open the page in Google Chrome or Microsoft Edge on a computer.
+Hast du ein anderes Gerät? Wähle es oben zuerst aus, sonst antworten manche Kenwood-Geräte nicht. => Do you have a different radio? Select it at the top first, otherwise some Kenwood radios do not respond.
+Von Hand prüfen: Im Menü des FTX-1 muss der Toneingang für DATA (DATA MOD) auf USB stehen und USB SEND auf OFF. => Check by hand: in the menu of the FTX-1, the audio input for DATA (DATA MOD) must be set to USB and USB SEND to OFF.
+Von Hand prüfen: Im Menü des FTX-1 muss der Toneingang für DATA auf USB stehen, Senden über RTS und DTR muss aus sein. Stelle die Filterbreite am Gerät auf etwa 3000 Hz. => Check by hand: in the menu of the FTX-1, the audio input for DATA must be set to USB, and transmitting via RTS and DTR must be off. Set the filter width on the radio to about 3000 Hz.
+Von Hand prüfen: Im Menü des FTX-1 muss der Toneingang für DATA auf USB stehen, Senden über RTS und DTR muss aus sein. => Check by hand: in the menu of the FTX-1, the audio input for DATA must be set to USB, and transmitting via RTS and DTR must be off.
+Funkgerät wählen => Select radio
+Wähle oben dein Funkgerät, dann steht hier, was der Knopf einstellt. => Select your radio at the top to see what this button sets.
+Wähle im Fenster von Chrome den Eintrag „QMX Transceiver“ und klicke auf „Verbinden“. => In the Chrome window, select the entry “QMX Transceiver” and click “Connect”.
+Wähle im Fenster von Chrome den Eintrag deines Funkgeräts und klicke auf „Verbinden“. Gibt es zwei, probiere beide. => In the Chrome window, select the entry of your radio and click “Connect”. If there are two, try both.
+QMX und K4 erscheinen erst, wenn du sie oben als Funkgerät auswählst. => QMX and K4 only appear after you select them as your radio at the top.
+Wähle dein Gerät oben aus, sonst antworten manche Kenwood-Geräte nicht. => Select your radio at the top, otherwise some Kenwood radios do not respond.
+Betriebsart DiGi => Mode DiGi
+fest => fixed
+Das FTX-1 braucht vollen Ton, deshalb steht der Regler fest auf 100 %. => The FTX-1 needs full audio level, so the slider is fixed at 100 %.
+Es geht keine Leistung raus. Stelle am Computer die Lautstärke des FTX-1 auf Maximum und prüfe „Senden an“. => No power is going out. Set the volume of the FTX-1 to maximum on the computer and check “Transmit to”.
+Es kommt zu wenig Leistung für eine Messung an. Stelle am Computer die Lautstärke des FTX-1 auf Maximum und prüfe „Senden an“. => There is too little power for a measurement. Set the volume of the FTX-1 to maximum on the computer and check “Transmit to”.
+Punkt {} von {}: {} MHz mit voller Leistung => Point {} of {}: {} MHz at full power
+Von Hand prüfen: Stelle am Computer die Lautstärke des FTX-1 auf Maximum, sonst sendet es nicht. Blinkt im Display ein E, ist der Ton noch zu leise. Schalte im Menü „Protection“ den SWR-Schutz ein. Die Sendeleistung lässt sich nicht einstellen. => Check by hand: set the volume of the FTX-1 to maximum on the computer, otherwise it will not transmit. If an E flashes on the display, the audio is still too quiet. Switch on the SWR protection in the “Protection” menu. The transmit power cannot be adjusted.
+Befehle nach dem „CAT programming manual“ von => Commands from the “CAT programming manual” by
+, nicht an einem echten Gerät getestet. => , not tested on a real radio.
+QMX: => QMX:
+UTC abgleichen => Sync to UTC
+UTC wird geprüft … => Checking UTC …
+UTC nicht erreichbar => UTC not available
+Ohne Internet vergleicht die App die Uhr mit den empfangenen Stationen. => Without internet, the app compares the clock with the stations it receives.
+Fragt die genaue Uhrzeit bei time.akamai.com ab und gleicht die Uhr der App aus. => Asks time.akamai.com for the exact time and corrects the app's clock.
+Vergleicht die Uhr dieses Computers mit der Uhrzeit des Webservers und gleicht die Uhr der App aus. => Compares this computer's clock with the time of the web server and corrects the app's clock.
+Wer ist auf welchem Band? => Who is on which band?
+Rufzeichen suchen => Search callsign
+alle Bänder => all bands
+Auf PSK Reporter nachsehen => Look up on PSK Reporter
+Öffnet PSK Reporter: Wo wurde das gesuchte Rufzeichen in der letzten Stunde gehört, auf allen Bändern? => Opens PSK Reporter: where was the callsign you searched for heard in the last hour, on all bands?
+Zuletzt gehört auf (UTC) => Last heard on (UTC)
+Alles, was du in den letzten 24 Stunden gehört hast. Das Funkgerät hört immer nur ein Band auf einmal, deshalb füllt sich die Liste beim Bandwechsel. Klick auf ein Band wechselt dorthin, ✓ heißt: QSO im Log. => Everything you have heard in the last 24 hours. The radio only hears one band at a time, so the list fills up as you change bands. Click a band to switch to it, ✓ means: QSO in the log.
+In den letzten 24 Stunden nicht gehört. => Not heard in the last 24 hours.
+Noch keine Station gehört. => No station heard yet.
+{} dB, dieses Band ist eingestellt => {} dB, this band is selected
+{} dB, QSO im Log, dieses Band ist eingestellt => {} dB, QSO in the log, this band is selected
+{} dB. Klick wechselt auf {r} => {} dB. Click to switch to {r}
+{} dB, QSO im Log. Klick wechselt auf {r} => {} dB, QSO in the log. Click to switch to {r}
+Rufzeichen => Callsign
+Was ist auf den Bändern los? => What's happening on the bands?
+Live von PSK Reporter => Live from PSK Reporter
+Holt laufend, was andere in deiner Gegend hören. Dafür wird dein Feld an mqtt.pskreporter.info übertragen, nicht dein Rufzeichen. Bleibt an, bis du den Haken entfernst. => Continuously fetches what others in your area hear. This sends your grid square to mqtt.pskreporter.info, not your callsign. Stays on until you untick it.
+Verschiedene Stationen, die in dieser Zeit in deinem Feld und den acht Nachbarfeldern gehört wurden. ▲ wird mehr, ▼ wird weniger. => Different stations heard in your grid square and the eight around it during this time. ▲ increasing, ▼ decreasing.
+Stationen, {} Minuten => Stations, {} minutes
+Stationen, 1 Stunde => Stations, 1 hour
+Weiteste, km => Farthest, km
+Größte Entfernung von deinem Feld zu einer dieser Stationen => Greatest distance from your grid square to one of these stations
+Selbst gehört => Heard by you
+Stationen, die du in der letzten Stunde selbst gehört hast, und wann zuletzt (UTC) => Stations you heard yourself in the last hour, and when last (UTC)
+Der Balken zeigt, wie viele Stationen andere in deiner Gegend gerade hören, auch auf Bändern, auf denen du nicht bist. Klick auf ein Band wechselt dorthin. Daten: => The bar shows how many stations others in your area are hearing right now, including on bands you are not on. Click a band to switch to it. Data:
+von Philip Gladstone, live über => by Philip Gladstone, live via
+von Tom Fanning M0LTE. => by Tom Fanning M0LTE.
+Dieses Band ist eingestellt. => This band is selected.
+Klick wechselt auf {} => Click to switch to {}
+Empfänger: {} => Receivers: {}
+Wird mehr: in den letzten {} Minuten mehr Stationen als in den {} davor => Increasing: more stations in the last {} minutes than in the {} before
+Wird weniger: in den letzten {} Minuten weniger Stationen als in den {} davor => Decreasing: fewer stations in the last {} minutes than in the {} before
+In der letzten Stunde, zuletzt um {} UTC => In the last hour, most recently at {} UTC
+Zuletzt um {} UTC, in der letzten Stunde nichts => Last at {} UTC, nothing in the last hour
+{} Stationen rund um {}, Empfänger: {}. => {} stations around {}, receivers: {}.
+Das Bild ist um {} UTC vollständig, bis dahin steigen die Zahlen noch. => The picture is complete at {} UTC, the numbers keep rising until then.
+Verbinde mit PSK Reporter … => Connecting to PSK Reporter …
+Keine Verbindung zu PSK Reporter. Nächster Versuch in {} Sekunden. => No connection to PSK Reporter. Next attempt in {} seconds.
+Trag zuerst unter „Mein Feld“ dein Feld ein, zum Beispiel JO62. => First enter your grid square under “My grid”, for example JO62.
+Betrieb auf den Bändern, „Wer hört mich?“: => Band activity, “Who hears me?”:
+Empfangsmeldungen von => Reception reports from
+, Philip Gladstone, live über => , Philip Gladstone, live via
+, Tom Fanning M0LTE. Nur bei gesetztem Haken. => , Tom Fanning M0LTE. Only while the box is ticked.
+Uhr automatisch nach UTC abgleichen => Sync clock to UTC automatically
+Erklärung: Uhr => Explanation: clock
+Wer hört mich? => Who hears me?
+Zeigt laufend, wer dein Signal empfängt. Dafür wird dein Rufzeichen an mqtt.pskreporter.info übertragen. Bleibt an, bis du den Haken entfernst. => Continuously shows who receives your signal. This sends your callsign to mqtt.pskreporter.info. Stays on until you untick it.
+Ungefähre Entfernung von deinem Feld zu dieser Station => Approximate distance from your grid square to this station
+So stark kam dein Signal dort an. −20 ist sehr schwach, +5 stark. => How strong your signal arrived there. −20 is very weak, +5 strong.
+Gezeigt wird, was ankommt, solange der Haken gesetzt und die App offen ist. Was davor war, zeigt die => This shows what arrives while the box is ticked and the app is open. For anything earlier, see the
+Karte von PSK Reporter => PSK Reporter map
+Öffnet PSK Reporter: Wo wurde dein Rufzeichen in der letzten Stunde gehört, auf allen Bändern? => Opens PSK Reporter: where was your callsign heard in the last hour, on all bands?
+In der letzten Stunde hat dich 1 Station gehört. => 1 station heard you in the last hour.
+In der letzten Stunde haben dich {} Stationen gehört. => {} stations heard you in the last hour.
+In der letzten Stunde hat dich 1 Station gehört. Am weitesten: {r}, {} km, auf {r}. => 1 station heard you in the last hour. Farthest: {r}, {} km, on {r}.
+In der letzten Stunde haben dich {} Stationen gehört. Am weitesten: {r}, {} km, auf {r}. => {} stations heard you in the last hour. Farthest: {r}, {} km, on {r}.
+Noch keine Meldung. Nach deiner Sendung dauert es meist ein bis fünf Minuten. => No report yet. After you transmit it usually takes one to five minutes.
+Noch hat dich niemand gemeldet. => Nobody has reported you yet.
+Trag zuerst unter „Mein Rufzeichen“ dein Rufzeichen ein. => First enter your callsign under “My call sign”.
+Computeruhr geht {} s vor (±{} s) => Computer clock is {} s ahead (±{} s)
+Computeruhr geht {} s nach (±{} s) => Computer clock is {} s behind (±{} s)
+Computeruhr geht {} s vor (±{} s), ausgeglichen => Computer clock is {} s ahead (±{} s), corrected
+Computeruhr geht {} s nach (±{} s), ausgeglichen => Computer clock is {} s behind (±{} s), corrected
+Computeruhr stimmt genau (±{} s) => Computer clock is exact (±{} s)
+Abweichung von UTC wird gemessen … => Measuring offset from UTC …
+Abweichung von UTC nicht gemessen => Offset from UTC not measured
+Abweichung von UTC unbekannt, kein Internet => Offset from UTC unknown, no internet
+Gemessen um {} UTC. Die App rechnet die Abweichung heraus. => Measured at {} UTC. The app corrects for the offset.
+Gemessen um {} UTC. So wenig stört nicht, die App rechnet erst ab etwa 0,1 s etwas heraus. => Measured at {} UTC. An offset this small does no harm; the app only corrects from about 0.1 s.
+Ungefähre Entfernung von deinem Feld zum Feld der Station. Leer, solange die Station ihr Feld nicht gesendet hat. => Approximate distance from your grid to the station's grid. Empty until the station has sent its grid.
+Feld => Grid
+Feld der Station (Maidenhead-Locator). Klick öffnet es auf der Karte. => Grid square of the station (Maidenhead locator). Click to open it on the map.
+Feld {r} auf der Karte öffnen. Die Station ist irgendwo in diesem Gebiet, die Markierung ist nur die Mitte. => Open grid square {r} on the map. The station is somewhere in this area, the marker is only the centre.
+Laut Stationen etwa {} s vor => Stations suggest about {} s fast
+Laut Stationen etwa {} s nach => Stations suggest about {} s slow
+So weit geht die Uhr dieses Computers gegenüber den empfangenen Stationen falsch. => This is how far this computer's clock is off compared with the received stations.
+QSO ins Log => Add QSO to log
+FTX-1 für SSTV einrichten => Set up FTX-1 for SSTV
+SSTV-Einstellungen senden => Send SSTV settings
+Sendeleistung moderat einstellen, denn ein Bild sendet mehrere Minuten mit voller Leistung durch. => Set moderate transmit power, because a picture transmits at full power for several minutes without a break.
+Beim ersten Senden pegelt die App den Ton automatisch ein, außer in FM. => The app sets the audio level by itself during your first transmission, except in FM.
+Frequenz => Frequency
+Frequenz in MHz => Frequency in MHz
+Setzen => Set
+1 kHz tiefer => 1 kHz down
+1 kHz höher => 1 kHz up
+Empfang => Receive
+Takt => Sync
+Schwarz => Black
+Weiß => White
+Gelb => Yellow
+Rot => Red
+Hier baut sich das nächste Bild auf. Die App erkennt den Anfang und das Verfahren von selbst. => The next picture will build up here. The app detects the start and the mode by itself.
+Empfang ist aus. => Reception is off.
+Warte auf ein Bild … => Waiting for a picture …
+Bild kommt an: {}, noch {} => Picture coming in: {}, {} left
+Empfangenes Bild => Received picture
+Von Hand => Manual
+Jetzt starten => Start now
+Bild beenden => End picture
+Mein Bild => My picture
+Foto wählen => Choose photo
+Foto entfernen => Remove photo
+Empfangenes Bild entfernen => Remove received picture
+Du kannst ein Foto auch hierher ziehen oder einfügen. Mit der Maus verschiebst du den Ausschnitt. => You can also drag a photo here or paste one. Move the crop with the mouse.
+Vorschau des Bildes, das gesendet wird. Mit den Pfeiltasten verschiebst du das Foto. => Preview of the picture that will be sent. Move the photo with the arrow keys.
+Verfahren => Mode
+Verfahren beim Empfang => Receive mode
+Häufig benutzt => Common
+Weitere => More
+Foto vergrößern => Zoom photo
+Textvorlagen => Text templates
+Antwort => Reply
+73, Ende => 73, sign off
+Nur Rufzeichen => Call sign only
+Text oben => Top text
+Text unten => Bottom text
+Gegenstation => Other station
+Rapport => Report
+Textfarbe => Text colour
+Bild senden => Send picture
+Bild senden ({} min) => Send picture ({} min)
+Senden stoppen => Stop transmitting
+Mein Bild speichern => Save my picture
+Empfangene Bilder ( => Received pictures (
+Noch keine Bilder. Empfangene Bilder landen automatisch hier und bleiben in diesem Browser gespeichert. => No pictures yet. Received pictures appear here automatically and stay stored in this browser.
+Log ( => Log (
+Rapport von der Gegenstation => Report from the other station
+Trage zuerst das Rufzeichen der Gegenstation ein. => Enter the other station's call sign first.
+{r} aus dem Log löschen => Delete {r} from the log
+Sprechen => Talk
+Stand vor SSTV wiederherstellen => Restore state before SSTV
+Sprechen auf {}, {r}. Benutze Mikrofon und PTT am Funkgerät. => Talking on {}, {r}. Use the microphone and PTT on the radio.
+SSTV auf {}, {r}. => SSTV on {}, {r}.
+unvollständig => incomplete
+Antworten => Reply
+Speichern => Save
+Löschen => Delete
+Wirklich? => Really?
+Groß ansehen => View full size
+Betriebsart {r} => Mode {r}
+Rauschsperre offen => Squelch open
+Das FTX-1 steht auf {r}. „Einstellen“ wechselt auf Frequenz und Betriebsart für SSTV. => The FTX-1 is on {r}. “Tune” switches to the frequency and mode for SSTV.
+Bitte eine Frequenz wie 14,233 eingeben. => Please enter a frequency such as 14.233.
+Frequenz gewechselt, Senden gestoppt. => Frequency changed, transmission stopped.
+Betriebsart gewechselt, Senden gestoppt. => Mode changed, transmission stopped.
+Sendung wird vorbereitet … => Preparing transmission …
+{r} wird gesendet, noch {} => Sending {r}, {} left
+Bild gesendet, {} UTC. => Picture sent, {} UTC.
+Senden gestoppt. => Transmission stopped.
+Senden abgebrochen. => Transmission cancelled.
+Trage zuerst dein Rufzeichen ein. => Enter your call sign first.
+{} liegt nicht in einem Amateurfunkband, deshalb wird nicht gesendet. => {} is not in an amateur band, so nothing is transmitted.
+Auf 30 m ist SSTV zu breit und nicht erlaubt, deshalb wird nicht gesendet. => SSTV is too wide for 30 m and not allowed there, so nothing is transmitted.
+Hier ist der Bereich für Satelliten und die ISS, deshalb sendet die App hier nicht. => This range is for satellites and the ISS, so the app does not transmit here.
+Das FTX-1 lässt sich nicht auf die Betriebsart für SSTV stellen, deshalb wird nicht gesendet. => The FTX-1 cannot be set to the mode for SSTV, so nothing is transmitted.
+Es kommt gerade ein Bild herein. => A picture is coming in right now.
+Dein Rufzeichen steht nicht im Bild. => Your call sign is not in the picture.
+Klicke noch einmal, wenn du trotzdem senden willst. => Click again if you want to transmit anyway.
+Der Sendeton lässt sich nicht ausgeben: {r} => The transmit audio cannot be played: {r}
+Während des Sendens lässt sich das Bild nicht ändern. => The picture cannot be changed while transmitting.
+Dieses Bild kann Chrome nicht lesen. Nimm ein JPG oder PNG. => Chrome cannot read this picture. Use a JPG or PNG.
+{r} gewählt, wie beim empfangenen Bild. Trage das Rufzeichen der Gegenstation ein. => {r} selected, as in the received picture. Enter the other station's call sign.
+Das Bild ließ sich nicht im Browser speichern und wird deshalb heruntergeladen. => The picture could not be stored in the browser, so it is being downloaded.
+In FM stellst du den Ton von Hand ein: so laut, dass das Bild bei der Gegenstation sauber ankommt, aber nicht verzerrt. => In FM you set the audio by hand: loud enough for a clean picture at the other station, but not distorted.
+Es geht keine Leistung raus. Prüfe „Senden an“ und die SSTV-Einstellungen unter „FTX-1 einrichten“. => No power is going out. Check “Transmit to” and the SSTV settings under “Set up FTX-1”.
+Prüfe am Funkgerät, ob es noch sendet, und schalte es im Zweifel aus. => Check whether the radio is still transmitting, and switch it off if in doubt.
+Hier treffen sich SSTV-Stationen. Am meisten los ist meist auf 14,230 MHz. Ist sie belegt, weichen viele um 3 kHz nach oben oder unten aus. => SSTV stations meet here. 14.230 MHz is usually the busiest. If it is in use, many move 3 kHz up or down.
+Normalerweise erkennt die App das Verfahren selbst, auch wenn sie den Anfang verpasst hat. Nur wenn das nicht klappt, wähle es hier und starte von Hand. => The app normally detects the mode by itself, even if it missed the start. Only if that fails, choose it here and start by hand.
+Legt fest, wie lange das Bild dauert und wie fein es wird. In Europa ist Martin 1 üblich, in Amerika Scottie 1. Antworte am besten im selben Verfahren wie die Gegenstation. => Sets how long the picture takes and how fine it is. Martin 1 is common in Europe, Scottie 1 in America. It is best to reply in the same mode as the other station.
+RSV: Verständlichkeit 1 bis 5, Signalstärke 1 bis 9, Bildqualität 1 bis 5. 595 heißt alles bestens. => RSV: readability 1 to 5, signal strength 1 to 9, picture quality 1 to 5. 595 means everything is perfect.
+Wie laut der SSTV-Ton ins Funkgerät geht. Zu leise: wenig Leistung. Zu laut: verzerrtes Signal, das andere stört. => How loud the SSTV audio goes into the radio. Too quiet: little power. Too loud: a distorted signal that disturbs others.
+Stellt den Tonpegel während deiner Sendungen anhand von Leistung und ALC ein und merkt ihn sich je Band. In FM geht das nicht, dort stellst du ihn von Hand ein. => Sets the audio level during your transmissions using power and ALC and remembers it for each band. This does not work in FM, where you set it by hand.
+Die Übersteuerungsbremse des Funkgeräts. Bei SSTV soll sie kaum ausschlagen, sonst ist der Ton zu laut. => The radio's overdrive limiter. With SSTV it should barely move, otherwise the audio is too loud.
+Die Obergrenze in Watt. SSTV sendet je nach Verfahren bis zu fünf Minuten durch. Nimm deshalb lieber weniger und achte darauf, dass das Funkgerät nicht zu warm wird. => The upper limit in watts. Depending on the mode, SSTV transmits for up to five minutes without a break. So use less, and make sure the radio does not get too warm.
+Zeigt, ob wirklich Leistung aus dem Funkgerät kommt. Bleibt der Balken beim Senden leer, prüfe „Senden an“. => Shows whether power really leaves the radio. If the bar stays empty while transmitting, check “Transmit to”.
+Auch hier gehört das „USB Audio Device“ hin. Sonst kommt der SSTV-Ton aus den Lautsprechern statt ins Funkgerät. => “USB Audio Device” belongs here too. Otherwise the SSTV audio comes out of the speakers instead of going into the radio.
+Zwischen den Bildern wird oft gesprochen. „Sprechen“ wechselt auf derselben Frequenz zu SSB oder FM und schaltet den Lautsprecher ein, „SSTV“ wechselt zurück. => People often talk between pictures. “Talk” switches to SSB or FM on the same frequency and turns the speaker on, “SSTV” switches back.
+Bilderzeuger und Decoder von der KI für diese App geschrieben, Zeiten nach dem => Picture generator and decoder written by the AI for this app, timings from the
+von JL Barber N7CXI. Decoder geprüft mit Aufnahmen aus => by JL Barber N7CXI. Decoder checked with recordings from
+und => and
+Frequenzen: => Frequencies:
+Bandpläne der => Band plans of
+. In Deutschland gelten zusätzlich eigene Regeln. => . Germany has additional rules of its own.
+{} MHz, nur Empfang => {} MHz, receive only
+Einstellen => Tune
+Der K4 erscheint erst, wenn du ihn oben als Funkgerät auswählst. => The K4 only appears once you select it above as your radio.
+ADIF laden => Load ADIF
+{} QSO übernommen => {} QSOs added
+{} schon vorhanden => {} already in the log
+{} ausgelassen, kein SSTV oder unvollständig => {} skipped, not SSTV or incomplete
+In dieser Datei steht kein QSO im ADIF-Format. => This file contains no QSO in ADIF format.
+„QSO ins Log“ trägt die Gegenstation mit Frequenz und Uhrzeit ein. Das Log bleibt in diesem Browser gespeichert. Mit „ADIF speichern“ nimmst du es in andere Logprogramme mit. „ADIF laden“ übernimmt SSTV-QSOs aus einer Datei, zum Beispiel wenn du den Browser oder den Computer wechselst. Doppelte erkennt die App. => “Log QSO” enters the other station with frequency and time. The log stays stored in this browser. “Save ADIF” takes it to other logging programs. “Load ADIF” imports SSTV QSOs from a file, for example when you change browser or computer. The app recognises duplicates.
+Die Anzeige ist nur während des Sendens aktiv. Bleib dabei am Gerät. => The meter is only active while transmitting. Stay at the radio.
+Privates Projekt ohne Verbindung zu den Herstellern. Ohne Gewähr, Senden auf eigene Verantwortung. => Private project, not connected with the manufacturers. No warranty, transmit at your own responsibility.
+Quelltext: => Source code:
+z. B. 14,233 => e.g. 14.233`;
+const L10N=(()=>{
+  const X=new Map(),T=[],back=new Map(),SKIP='#ftRows tbody,#jsChat .b,#ftLog,#ftSent,#jsCalls,script,style,textarea,#lang,.raw',ATT=['title','aria-label','placeholder'];
+  for(const l of EN.split('\n')){const i=l.indexOf(' => ');if(i<0)continue;const d=l.slice(0,i),e=l.slice(i+4);if(/\{[rk]?\}/.test(d))T.push({n:d.replace(/\{[rk]?\}/g,'').length,k:d.match(/\{[rk]?\}/g),e:e.split(/\{[rk]?\}/),r:new RegExp('^'+d.split(/\{[rk]?\}/).map(s=>s.replace(/[.*+?^$()|[\]\\{}]/g,'\\$&')).join('(.+?)')+'$','s')});else{X.set(d,e);if(!back.has(e))back.set(e,d)}}
+  T.sort((a,b)=>b.n-a.n);
+  const num=s=>s.replace(/(\d),(\d)/g,'$1.$2');
+  const hit=s=>{if(X.has(s))return X.get(s);for(const t of T){const m=t.r.exec(s);if(m)return t.e.reduce((o,p,i)=>{const v=m[i],k=t.k[i-1];return o+(k==='{r}'?v:k==='{k}'?v.replace('.',','):hit(v)??num(v))+p})}return null};
+  function line(s){const h=hit(s);if(h!==null)return h;const p=/^(• |✓ |✗ )(.*)$/s.exec(s);if(p)return p[1]+line(p[2]);
+    for(const d of[' · ','  '])if(s.includes(d))return s.split(d).map(line).join(d);
+    const w=s.split(/(?<=[.!?…“]) /);if(w.length>1){const o=[];let any=false;for(let i=0;i<w.length;){let j=w.length;for(;j>i;j--){const r=hit(w.slice(i,j).join(' '));if(r!==null){o.push(r);any=true;break}}if(j===i)o.push(w[j++]);i=j}if(any)return o.join(' ')}
+    if(L10N.miss&&/[a-zäöü]{2}/.test(s))L10N.miss.add(s);return s.length<40?num(s):s}
+  function tr(s){if(!/[A-Za-zÄÖÜäöü]|\d,\d/.test(s))return s;const m=/^(\s*)(.*?)(\s*)$/s.exec(s);if(!m[2])return s;const own=rigName!=='FTX-1'&&m[2].includes(rigName);let t=m[2];if(own)t=tausch(t,rigName,'FTX-1');t=t.split('\n').map(line).join('\n');if(own)t=t.replaceAll('FTX-1',rigName===OFFEN?'radio':rigName);return m[1]+t+m[3]}
+  const radio=s=>s.replace('(Prüfsumme falsch)','(checksum error)').replace('(Rest fehlt)','(rest missing)').replace('(abgebrochen)','(aborted)');
+  const O=new WeakMap(),A=new WeakMap();
+  function text(n){const p=n.parentElement;if(!p)return;const v=n.data,o=O.get(n);if(o&&o.en===v)return;const sk=p.closest(SKIP)&&!(p.tagName==='SMALL'),de=sk?v:back.get(v)??v,en=sk?p.closest('#ftRows tbody,#jsChat .b')?radio(v):v:tr(de);if(en===v&&de===v){O.delete(n);return}O.set(n,{de,en});if(en!==v)n.data=en}
+  function attr(e,a){const v=e.getAttribute(a);if(!v)return;const m=A.get(e)||{};if(m[a]?.en===v)return;const en=tr(v);if(en===v){delete m[a];return}m[a]={de:v,en};A.set(e,m);e.setAttribute(a,en)}
+  function walk(r){if(r.nodeType===3)return text(r);if(r.nodeType!==1)return;const w=document.createTreeWalker(r,NodeFilter.SHOW_TEXT);for(let n;n=w.nextNode();)text(n);for(const e of[r,...r.querySelectorAll('[title],[aria-label],[placeholder]')])for(const a of ATT)if(e.hasAttribute(a))attr(e,a)}
+  const work=L=>{for(const m of L)if(m.type==='characterData')text(m.target);else if(m.type==='attributes')attr(m.target,m.attributeName);else m.addedNodes.forEach(n=>n.isConnected&&walk(n))},ob=new MutationObserver(work);
+  let title='';
+  const on=()=>{title=document.title;document.title=tr(title);walk(document.body);ob.takeRecords();ob.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:ATT})};
+  const off=()=>{work(ob.takeRecords());ob.disconnect();document.title=title;const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);for(let n;n=w.nextNode();){const o=O.get(n);if(o){if(n.data===o.en)n.data=o.de;O.delete(n)}}
+    for(const e of document.querySelectorAll('[title],[aria-label],[placeholder]')){const m=A.get(e);if(m){for(const a in m)if(e.getAttribute(a)===m[a].en)e.setAttribute(a,m[a].de);A.delete(e)}}};
+  let lang='de';try{lang=localStorage.sprache||(/^de/i.test(navigator.language)?'de':'en')}catch{}
+  let live=false;const me={miss:null,tr,get lang(){return lang},
+    german(f){if(live&&lang==='en'){off();f();on()}else f()}, // Texte im deutschen Original ändern
+    start(){live=true;$('lang').value=document.documentElement.lang=lang;if(lang==='en')on();$('lang').onchange=()=>me.set($('lang').value)},
+    set(l){if(l===lang)return;if(lang==='en')off();lang=l;try{localStorage.sprache=l}catch{}document.documentElement.lang=l;for(const i of['swA','swB'])if($(i))$(i).value=l==='en'?$(i).value.replace(',','.'):$(i).value.replace('.',',');if(l==='en')on()}};
+  return me})();
+/* Copyright (C) 2026 Johannes Osterberg, DN9ABC. Befehle und Umrechnungen nach Hamlib (https://github.com/Hamlib/Hamlib, LGPL 2.1 oder neuer),
+   Copyright (C) der dort genannten Autoren, Namen in QUELLEN.md. SPDX-License-Identifier: GPL-3.0-or-later */
+/* ---------- Funkgeräte ----------
+   Alle Apps sprechen innen die CAT-Sprache des FTX-1. Für andere Geräte übersetzt ein Zwischenstück am Anschluss:
+   geraet-yaesu.js, geraet-icom.js und geraet-kenwood.js (Kenwood und Elecraft). Hier stehen nur die Tabellen.
+   Aufgenommen sind nur Geräte mit eingebauter USB-Soundkarte. Außer dem FTX-1 ist KEINES an einem echten Gerät getestet.
+   Quellen: Hamlib (newcat.c, icom.c, ic*.c, kenwood.c, ts590.c, ts890s.c, ts990s.c, k3.c), CAT-Handbücher von FT-991A, FTDX10, FTDX101, FT-710,
+   CI-V-Listen von IC-7300, IC-7300MK2, IC-9700; IC-705, IC-7610 und IC-7760 nach den Gerätedateien von wfview;
+   QMX und QMX+ nach dem „CAT programming manual“ 1_05_000 von QRP Labs.
+
+   Felder:  n Name · w höchste Leistung in Watt (vhf, uhf falls dort weniger) · swr Umrechnung Rohwert → SWR
+   ex       Menüpunkte zum Einrichten: Nummer, Sollwert, Beschreibung. Nur diese werden je verstellt. exw: Stellen der Menünummer
+   sh, ssb  Kennzahl für 3000 Hz Bandbreite im DATA-Betrieb und in SSB · bw Bandbreiten je Betriebsart: Kennzahl → Hz
+   hint     was am Gerät von Hand zu prüfen ist · no: Befehle, die es bei diesem Gerät nicht gibt
+   alle     Chrome zeigt alle Anschlüsse · fix: Leistung nicht einstellbar · voll: braucht vollen Sendeton · dat: Name der Digital-Betriebsart */
+const SWR_NEW=[[0,1],[26,1.2],[52,1.5],[89,2],[126,3],[173,4],[236,5]],SWR_ICOM=[[0,1],[48,1.5],[80,2],[120,3],[240,6]],SWR_FTX=[[1,12],[1.35,39],[1.5,65],[2,89],[5,242],[6,255]];
+
+/* Bandbreiten: Die Stelle in der Liste ist die Kennzahl, 0 Hz heißt „Standard“ */
+const W_SSB=[0,300,400,600,850,1100,1200,1500,1650,1800,1950,2100,2250,2400,2450,2500,2600,2700,2800,2900,3000,3200,3500,4000];
+const W_CW=[0,50,100,150,200,250,300,350,400,450,500,600,800,1200,1400,1700,2000,2400,3000,3200,3500,4000];
+const widths=m=>'12'.includes(m)?W_SSB:'3786C9E'.includes(m)?W_CW:null;
+const reihe=a=>Object.fromEntries(a.map((h,i)=>[i,h]).filter(x=>x[1])),bw3=(ssb,cw)=>({ssb:reihe(ssb),cw:reihe(cw),dig:reihe(cw)});
+const W_101=[0,300,400,600,850,1100,1200,1500,1650,1800,1950,2100,2200,2300,2400,2500,2600,2700,2800,2900,3000,3200],W_991=[0,200,400,600,850,1100,1350,1500,...W_101.slice(8)];
+const W_CW10=W_CW.slice(0,19),W_CW991=[...W_CW.slice(0,11),...W_CW.slice(12,19)];
+const BW_FTX1=bw3(W_SSB,W_CW);
+
+/* ----- Yaesu: Kennung aus „ID;“ -----   sh3: kurze SH-Form und Schmalfilter (NA) · ft2: FT antwortet mit 2/3 · noST: kein ST-Befehl · rl: Stufen der Rauschminderung */
+const X991=[['062','1','DATA-Betrieb für Programme (DATA MODE = OTHERS)'],['070','1','Sendeton kommt von hinten (DATA IN SELECT = REAR)'],['072','2','Hinterer Eingang ist USB (DATA PORT SELECT = USB)'],['071','0','PTT nicht über RTS/DTR (DATA PTT SELECT = DAKY)']];
+const xRear=(a,b,c)=>[[a,'1','Sendeton kommt von hinten (DATA MOD SOURCE = REAR)'],[b,'1','Hinterer Eingang ist USB (REAR SELECT = USB)'],[c,'0','PTT nicht über RTS/DTR (RPTT SELECT = DAKY)']];
+const X101=[['010404','1',X991[0][2]],...xRear('010413','010414','010416')];
+const YAESU={
+  '0570':{n:'FT-991',w:100,ft2:1,noST:1,ex:X991,exw:3,sh:17,sh3:1,bw:bw3(W_991,W_CW991)},
+  '0670':{n:'FT-991A',w:100,ft2:1,noST:1,ex:X991,exw:3,sh:17,sh3:1,bw:bw3(W_991,W_CW991)},
+  '0761':{n:'FTDX10',w:100,ft2:1,swr:SWR_NEW,ex:xRear('010415','010416','010418'),exw:6,sh:18,bw:bw3(W_SSB,W_CW10)},
+  '0681':{n:'FTDX101D',w:100,ft2:1,swr:SWR_NEW,ex:X101,exw:6,sh:18,bw:bw3(W_101,W_CW10)},
+  '0682':{n:'FTDX101MP',w:200,ft2:1,swr:SWR_NEW,ex:X101,exw:6,sh:18,bw:bw3(W_101,W_CW10)},
+  '0800':{n:'FT-710',w:100,swr:SWR_NEW,ex:[['010414','1','Sendeton kommt von USB (MOD SOURCE = USB)'],['010417','0','PTT nicht über RTS/DTR (RPTT SELECT = OFF)']],exw:6,sh:18,bw:bw3(W_SSB,[...W_CW10,3500,4000])}};
+for(const p of Object.values(YAESU))Object.assign(p,{fam:'yaesu',rl:15});
+
+/* ----- Icom: CI-V-Adresse ab Werk -----   alt: kennt die Befehle 25 und 26 nicht · lcd: Displayhelligkeit über CI-V 14 19 · att: Abschwächer in dB */
+const xMod=(a,v)=>[a,v,'Sendeton kommt von USB (DATA MOD = USB)'],xSend=a=>[a,'0','Senden nicht über RTS/DTR (USB SEND = OFF)'];
+const HAND='Von Hand prüfen: Im Menü des FTX-1 muss USB SEND auf OFF stehen.',HAND2='Von Hand prüfen: Im Menü des FTX-1 muss der Toneingang für DATA (DATA MOD) auf USB stehen und USB SEND auf OFF.';
+const ICOM={
+  0x94:{n:'IC-7300',w:100,att:20,ex:[xMod('0067','3')],hint:HAND},
+  0xB6:{n:'IC-7300MK2',w:100,att:20,lcd:1,ex:[xMod('0085','1'),xSend('0096')]},
+  0xA4:{n:'IC-705',w:10,att:20,ex:[xMod('0119','1')],hint:HAND},
+  0x98:{n:'IC-7610',w:100,att:12,ex:[xMod('0092','3')],hint:HAND},
+  0xB2:{n:'IC-7760',w:200,att:12,ex:[xMod('0130','1')],hint:HAND},
+  0xA2:{n:'IC-9700',pa:1,w:100,att:10,lcd:1,uhf:75,ex:[xMod('0116','3'),xSend('0120')]},
+  0x88:{n:'IC-7100',w:100,vhf:50,uhf:35,att:12,alt:1,hint:HAND2},
+  0x80:{n:'IC-7410',w:100,alt:1,hint:HAND2},
+  0x7A:{n:'IC-7600',w:100,att:12,alt:1,hint:HAND2},
+  0x7C:{n:'IC-9100',pa:1,w:100,uhf:75,att:20,alt:1,hint:HAND2},
+  0x8E:{n:'IC-7850/7851',w:200,att:12,hint:HAND2},
+  0xAC:{n:'IC-905',pa:1,w:10,att:20,hint:HAND2}};
+const W_ICOM=Object.fromEntries(Array.from({length:41},(_,i)=>[i,i<10?50+i*50:600+(i-10)*100])),W_ICAM=Object.fromEntries(Array.from({length:50},(_,i)=>[i,200+i*200]));
+for(const p of Object.values(ICOM))Object.assign(p,{fam:'icom',ex:p.ex||[],swr:SWR_ICOM,sh:34,ssb:34,exw:4,rl:10,bw:{ssb:W_ICOM,cw:W_ICOM,dig:W_ICOM,am:W_ICAM}});
+
+/* ----- Kenwood und Elecraft: Kennung aus „ID;“, der K4 zusätzlich über „OM;“ -----
+   s: S-Meter Vollausschlag, S9 ist die Hälfte · alc: Rohwert bei 100 % ALC · lv: Regler → Befehl, Höchstwert · sw: Schalter → Befehl */
+const HANDK='Von Hand prüfen: Im Menü des FTX-1 muss der Toneingang für DATA auf USB stehen, Senden über RTS und DTR muss aus sein. Stelle die Filterbreite am Gerät auf etwa 3000 Hz.';
+const KENWOOD={
+  '021':{n:'TS-590S',pa:1,w:100,art:590,s:30,alc:15,swr:[[0,1],[6,1.5],[12,2],[18,3],[30,10]],lv:{AG0:['AG0',255],RG0:['RG',255],SQ0:['SQ0',255]},sw:{NL0:'NB',RL0:'NR',BC0:'BC'}},
+  '022':{n:'TS-990S',w:200,art:990,s:70,alc:35,swr:[[0,1],[7,1.5],[36,3],[43,6],[70,10]],lv:{AG0:['AG0',255],RG0:['RG0',255],SQ0:['SQ0',255]},sw:{},no:/^(SH|NA|EX|DA|NL|RL|BC)/},
+  '024':{n:'TS-890S',w:100,art:890,s:70,alc:35,swr:[[0,1],[11,1.5],[23,2],[35,3],[70,15]],lv:{AG0:['AG',255],RG0:['RG',255],SQ0:['SQ',255]},sw:{NL0:'NB1',RL0:'NR',BC0:'BC'}},
+  K4:{n:'K4',w:110,art:'k4',s:12,sh:60,ssb:54,swr:[[10,1],[255,25.5]],lv:{AG0:['AG',60]},sw:{},no:/^(NA|EX|DA|NL|RL|BC)/,
+    bw:Object.fromEntries(['ssb','cw','dig'].map(g=>[g,Object.fromEntries([50,100,150,200,250,300,400,500,600,800,1000,1200,1500,1800,2000,2100,2200,2300,2400,2500,2600,2700,2800,2900,3000,3200,3500,4000].map(h=>[h/50,h]))])),
+    hint:'Von Hand prüfen: Im Menü des FTX-1 muss der Toneingang für DATA auf USB stehen, Senden über RTS und DTR muss aus sein.'}};
+KENWOOD['023']={...KENWOOD['021'],n:'TS-590SG'};
+/* QMX und QMX+ von QRP Labs: Kennung wie ein TS-480, erst „OM;“ oder „VN;“ verrät das Gerät. SWR kommt in Hundertsteln, Leistung in Zehntelwatt. */
+KENWOOD.QMX={n:'QMX',l:'QMX, QMX+',mk:'QRP Labs',w:5,art:'qmx',alle:1,fix:1,voll:1,dat:'DiGi',swr:[[100,1],[2500,25]],lv:{},sw:{},no:/^(SH|NA|EX|DA|NL|RL|BC|AG|RG|SQ|GT|PA|RA|PC)/,
+  hint:'Von Hand prüfen: Stelle am Computer die Lautstärke des FTX-1 auf Maximum, sonst sendet es nicht. Blinkt im Display ein E, ist der Ton noch zu leise. Schalte im Menü „Protection“ den SWR-Schutz ein. Die Sendeleistung lässt sich nicht einstellen.'};
+KENWOOD.K4.alle=1;KENWOOD.K4.mk='Elecraft';
+for(const p of Object.values(KENWOOD))Object.assign(p,{fam:'kenwood',ex:[],rl:1,nl:1,no:p.no||/^(SH|NA|EX|DA)/,hint:p.hint||HANDK});
+
+const RIGS=[...new Map([YAESU,ICOM,KENWOOD].flatMap(x=>Object.values(x)).map(p=>[p.n,p])).values()].sort((x,y)=>x.n<y.n?-1:1),rigInfo=n=>RIGS.find(p=>p.n===n);
+
+/* ----- Einrichtung und gemerkter Stand je Gerät -----   Innen haben Menüpunkte immer sechs Stellen (EX000067 = Menü 0067). SETUP und SNAP gehören der App. */
+const exKey=c=>'EX'+c.padStart(6,'0'),menuOf=p=>p?p.ex.map(([c,v,t])=>[t,exKey(c)+v+';',exKey(c)+';',()=>st[exKey(c)]===v]):[];
+const setupOf=n=>{const p=rigInfo(n);if(!p)return SETUP;
+  const w=[...p.sh3?[['Schmalfilter aus (NAR)','NA00;','NA0;',()=>st.NA0==='0']]:[],...p.sh?[['Bandbreite 3000 Hz','SH00'+pad(p.sh,2)+';','SH0;',()=>st.SH0===p.sh]]:[]];
+  return[p.dat?['Betriebsart '+p.dat,...SETUP[0].slice(1)]:SETUP[0],...w,...menuOf(p),...SETUP.filter(x=>!/^(MD|SH|EX)/.test(x[1])&&!(p.noST&&x[2]==='ST;'))].filter(x=>!p.no?.test(x[1]))};
+const snapOf=n=>{const p=rigInfo(n);return p?[['FA','FA;'],['MD0','MD0;'],...p.sh3?[['NA0','NA0;']]:[],['SH0','SH0;'],...p.ex.map(([c])=>[exKey(c),exKey(c)+';']),['RL0','RL0;'],['NL0','NL0;'],['BC0','BC0;'],['FT','FT;'],['ST','ST;']].filter(x=>!p.no?.test(x[0])):SNAP};
+
+/* ----- Name des Geräts in allen Texten -----   Die Texte sind für das FTX-1 geschrieben, bei anderen Geräten wird der Name ersetzt. Elemente mit der Klasse fx gelten nur für das FTX-1,
+   die mit np nicht für Geräte mit fester Leistung. Solange kein Gerät gewählt ist, steht dort „Funkgerät“. Das unsichtbare Trennzeichen unterscheidet den Platzhalter vom gewöhnlichen Wort. */
+const OFFEN='Funk\u00ADgerät',tausch=(t,a,b)=>{if(a===b)return t;if(a===OFFEN)t=t.replaceAll('des '+a+'s','des '+b);else if(b===OFFEN)t=t.replaceAll('des '+a,'des '+b+'s');return t.replaceAll(a,b)};
+let rigName='FTX-1';const RN=t=>tausch(String(t),'FTX-1',rigName);
+function setRig(n){if(n!==rigName)L10N.german(()=>nameRig(n))}
+function nameRig(n){const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),old=rigName,x=rigInfo(n);rigName=n;
+  for(let t;t=w.nextNode();)if(!t.parentElement.closest('footer,script,#rigSel')&&t.data.includes(old))t.data=tausch(t.data,old,n);
+  for(const i of['rigNote','swRig'])if($(i))$(i).hidden=!x;for(const e of document.querySelectorAll('.fx'))e.hidden=n!=='FTX-1';for(const e of document.querySelectorAll('.np'))e.hidden=!!x?.fix;
+  if($('rigHint')){$('rigHint').textContent=x?.hint?tausch(x.hint,'FTX-1',n):'';$('rigHint').hidden=!x?.hint}
+  $('rigSel').value=n;if(typeof rigPlan==='function')rigPlan();if(typeof loadLvl==='function')loadLvl()}
+let myRig='FTX-1'; // im Auswahlfeld gewähltes oder zuletzt erkanntes Gerät
+function keepRig(n){myRig=n;store('rig',n===OFFEN?null:n);setRig(n)}
+/* Auswahlfeld „Mein Funkgerät“ füllen */
+const rigListe=()=>{const M={yaesu:'Yaesu',icom:'Icom',kenwood:'Kenwood'},A=[['Yaesu','FTX-1','FTX-1'],...RIGS.map(p=>[p.mk||M[p.fam],p.n,(p.l||p.n)+' (ungetestet)'])];
+  $('rigSel').append(mk('option',{value:OFFEN,textContent:'Funkgerät wählen'}),...[...new Set(A.map(a=>a[0]))].sort().map(m=>mk('optgroup',{label:m},...A.filter(a=>a[0]===m).map(([,n,t])=>mk('option',{value:n,textContent:t})))))};
+
+/* ----- Schutz vor schlechter Antenne für alle Geräte -----   Dreimal hintereinander SWR ab etwa 3 gilt als Hochwarnung (RI), bis der Sender aus ist. */
+function guard(conv){let n=0,hi=false;return{
+  swr(raw){const v=Math.round(lerp(SWR_FTX,lerp(conv||[[12,1],[39,1.35],[65,1.5],[89,2],[242,5]],raw)));n=v>=140?n+1:0;if(n>=3)hi=true;return v},
+  get hi(){return hi},off(){n=0;hi=false}}}
+/* Copyright (C) 2026 Johannes Osterberg, DN9ABC. Befehle und Umrechnungen nach Hamlib (https://github.com/Hamlib/Hamlib, LGPL 2.1 oder neuer),
+   Copyright (C) der dort genannten Autoren, Namen in QUELLEN.md. SPDX-License-Identifier: GPL-3.0-or-later */
+/* ---------- Andere Yaesu-Geräte ----------
+   Fast dieselben Befehle wie am FTX-1, einige sind kürzer oder heißen anders. Was nicht in der Liste steht, geht nicht hinaus,
+   denn manche Befehle bedeuten bei anderen Geräten etwas anderes (VM zum Beispiel schaltet um statt abzufragen). */
+const YAESU_OK=/^(ID|TX[01]?|FA(\d{9})?|(MD|NA|BC|GT|PA|RA)0.?|SH0(\d{3})?|(AG|SQ|RG)0(\d{3})?|IS0(0[+-]\d{4})?|(BP|CO)0\d(\d{3,4})?|SS0[0-8].{0,5}|DA\d*|RM[456]|RI0|FT\d?|ST\d?)$/;
+function yaesuLink(L,p){
+  const G=guard(p.swr),emit=t=>onData(t+';'),wr=L.write;let buf='',long='',nb='0',nr='0';
+  const out=q=>{let m;
+    if(q==='TX0')G.off();
+    if(m=/^EX(\d{6})(\d*)$/.exec(q)){const x=p.ex.find(e=>exKey(e[0])===exKey(m[1]));return x?'EX'+x[0]+m[2]:emit('?')}
+    if(q==='RM0')return'SM0';
+    if(m=/^PC\d(\d{3})$/.exec(q))return'PC'+m[1];if(q==='PC')return q;if(q.startsWith('PC'))return emit('?');
+    // Störaustaster und Rauschminderung: am FTX-1 ein Wert, hier Schalter und Stufe getrennt
+    if(q==='NL0')return'NB0;NL0';if(m=/^NL0(\d{3})$/.exec(q))return+m[1]?q+';NB01':'NB00';
+    if(q==='RL0')return'NR0;RL0';if(m=/^RL0(\d\d)$/.exec(q))return+m[1]?q+';NR01':'NR00';
+    if(!YAESU_OK.test(q))return emit('?');
+    if(p.sh3){if(m=/^SH00(\d\d)$/.exec(q))return'SH0'+long+m[1];if(m=/^IS00([+-]\d{4})$/.exec(q))return'IS0'+m[1]}
+    if(p.noST){if(q==='ST')return emit('ST0');if(q.startsWith('ST'))return}
+    if(p.ft2&&/^FT\d$/.test(q))return'FT'+(+q[2]+2);
+    return q};
+  const inn=f=>{let m;
+    if(p.sh3){if(m=/^SH0(\d?)(\d\d)$/.exec(f)){long=m[1];return'SH00'+m[2]}if(m=/^IS0([+-]\d{4})$/.exec(f))return'IS00'+m[1]}
+    if((m=/^EX(\d+)$/.exec(f))&&p.exw<6)return exKey(m[1].slice(0,p.exw))+m[1].slice(p.exw);
+    if(m=/^SM0(\d{3})$/.exec(f))return'RM0'+m[1]+'000';
+    if(m=/^RM6(\d{3})/.exec(f))return'RM6'+pad(G.swr(+m[1]),3)+'000';if(m=/^RM(\d)(\d{3})$/.exec(f))return f+'000';
+    if(m=/^PC(\d{3})$/.exec(f))return'PC2'+m[1];
+    if(m=/^RI0(\d)/.exec(f))return'RI0'+(G.hi?1:m[1])+'000000';
+    if(m=/^NB0(\d)/.exec(f)){nb=m[1];return}if(m=/^NL0(\d{3})$/.exec(f))return'NL0'+pad(nb==='0'?0:Math.max(1,+m[1]),3);
+    if(m=/^NR0(\d)/.exec(f)){nr=m[1];return}if(m=/^RL0(\d\d)$/.exec(f))return'RL0'+pad(nr==='0'?0:Math.max(1,+m[1]),2);
+    if(m=/^FT([23])$/.exec(f))return'FT'+(m[1]-2);
+    return f};
+  L.no=p.no;L.raw=null;
+  L.onText=t=>{buf+=t;let i;while((i=buf.indexOf(';'))>=0){const f=buf.slice(0,i).replace(/[^\x20-\x7e]/g,'');buf=buf.slice(i+1);const a=inn(f);if(a)emit(a)}if(buf.length>500)buf=''};
+  L.write=async t=>{let s='';for(const q of t.split(';').filter(Boolean)){const x=out(q);if(x)s+=x+';'}if(s)await wr(s)};
+  return L}
+/* Copyright (C) 2026 Johannes Osterberg, DN9ABC. Befehle und Umrechnungen nach Hamlib (https://github.com/Hamlib/Hamlib, LGPL 2.1 oder neuer),
+   Copyright (C) der dort genannten Autoren, Namen in QUELLEN.md. SPDX-License-Identifier: GPL-3.0-or-later */
+/* ---------- Icom ----------
+   CI-V ist binär: FE FE Empfänger Absender Befehl … FD. Befehle laufen einzeln nacheinander, Senden ein und aus kommt immer zuerst dran. */
+const civ=(to,...b)=>new Uint8Array([0xFE,0xFE,to,0xE0,...b,0xFD]);
+/* Zahlen stecken als BCD in den Bytes, bei Frequenzen die kleinsten Stellen zuerst */
+const bcd=(n,k)=>{const o=[];for(let i=0;i<k;i++){o.push(n%10|Math.floor(n/10)%10<<4);n=Math.floor(n/100)}return o},unbcd=a=>[...a].reverse().reduce((s,x)=>s*100+(x>>4)*10+(x&15),0);
+function civReader(cb){let b=[];return u=>{for(const x of u){if(x===0xFE&&b.length&&b.at(-1)!==0xFE)b=[];b.push(x);if(x===0xFD){let i=0;while(b[i]===0xFE)i++;if(i>=2&&b.length-i>=4)cb(b[i],b[i+1],b.slice(i+2,-1));b=[]}if(b.length>80)b=[]}}}
+/* Adresse suchen: erst Rundruf, dann jede bekannte Adresse. Befehl 19 00 fragt nur die Kennung ab. */
+async function civFind(L){let hit=null;L.raw=civReader((to,from,d)=>{if(to===0xE0&&ICOM[from]&&(d[0]===0x19||hit===null))hit=from});
+  for(const a of[0,...Object.keys(ICOM).map(Number)]){await L.bytes(civ(a,0x19,0)).catch(()=>{});await sleep(60);if(hit!==null)break}if(hit===null)await sleep(150);L.raw=null;return hit}
+function icomLink(L,addr){
+  const p=ICOM[addr],G=guard(p.swr),emit=t=>onData(t+';'),Q=[],fil={};let wait=null,busy=false,hz=0,md=0;
+  // Betriebsarten: CI-V → FTX-1, D: mit DATA, R: zurück als [Betriebsart, DATA]
+  const M={0:'1',1:'2',2:'5',3:'3',4:'6',5:'4',7:'7',8:'9'},D={0:'8',1:'C',5:'A'},R={1:[0,0],2:[1,0],5:[2,0],D:[2,0],3:[3,0],6:[4,0],4:[5,0],B:[5,0],7:[7,0],9:[8,0],8:[0,1],C:[1,1],A:[5,1]};
+  const max=()=>hz>4e8&&p.uhf||hz>1.4e8&&hz<1.5e8&&p.vhf||p.w,two=d=>unbcd([...d].reverse()),b2=v=>bcd(Math.max(0,Math.min(255,Math.round(v))),2).reverse();
+  L.raw=civReader((to,from,d)=>{if(to!==0xE0||from!==addr||!wait)return;const w=wait;if(d[0]===0xFA)w.done(null);else if(d[0]===0xFB){if(w.set)w.done([])}else if(!w.set&&w.b.every((x,i)=>x===d[i]))w.done(d.slice(w.b.length))});
+  // Antwort: Daten, null abgelehnt, undefined keine Antwort
+  const talk=(b,set)=>new Promise(res=>{const w={b,set,done:r=>{clearTimeout(t);if(wait===w)wait=null;res(r)}},t=setTimeout(()=>w.done(undefined),300);wait=w;L.bytes(civ(addr,...b)).catch(()=>w.done(undefined))});
+  const get=async(b,f)=>{const r=await talk(b,false);if(r)emit(f(r));else if(r===null)emit('?')},set=async(...L)=>{for(const b of L)if(await talk(b,true)===null)return emit('?')};
+  const setMode=(m,d,f)=>p.alt?set([6,m,f],[0x1A,6,d,d?f:0]):set([0x26,0,m,d,f]);
+  // Regler 14 xx, 0 bis 255. k: Teiler zwischen App und Gerät
+  const LV={AG0:[1,1],SQ0:[3,2.55],RG0:[2,1]};
+  // Schalter 16 xx mit Stufe 14 xx: am FTX-1 ein gemeinsamer Wert, 0 heißt aus
+  const ST2={NL0:[0x22,0x12,3],RL0:[0x40,6,2]};
+  // Anzeige am Gerät: SPAN zählt bei Icom zu jeder Seite einzeln, deshalb die halben Werte
+  const SPANS={2:2500,3:5000,4:10000,5:25000,6:50000,7:100000,8:250000,9:500000},SCM={0:'4',1:'A',2:'7',3:'A'};
+  async function one(q){let m;const k=q.slice(0,3),v=q.slice(3);
+    if(q==='FA')return get(p.alt?[3]:[0x25,0],d=>{hz=unbcd(d);return'FA'+pad(hz,9)});if(m=/^FA(\d{9})$/.exec(q))return set(p.alt?[5,...bcd(+m[1],5)]:[0x25,0,...bcd(+m[1],5)]);
+    if(q==='MD0'){let d;if(p.alt){const a=await talk([4],false),b=a&&await talk([0x1A,6],false);if(!a)return a===null?emit('?'):undefined;d=[a[0],b?b[0]:0,a[1]]}else{d=await talk([0x26,0],false);if(!d)return d===null?emit('?'):undefined}
+      md=d[0];const c=(d[1]?D[d[0]]:M[d[0]])||'0';if(d[2]>=1&&d[2]<=3)fil[c]=d[2];return emit('MD0'+c)}
+    if((m=/^MD0(.)$/.exec(q))&&R[m[1]])return setMode(...R[m[1]],fil[m[1]]||1);
+    if(q==='SH0')return md===5?emit('?'):get([0x1A,3],d=>'SH00'+pad(unbcd(d),2));if(m=/^SH00(\d\d)$/.exec(q))return set([0x1A,3,...bcd(+m[1],1)]);
+    if(m=/^EX00(\d{4})(\d?)$/.exec(q)){if(!p.ex.some(x=>x[0]===m[1]))return emit('?');const b=[0x1A,5,...bcd(+m[1],2).reverse()];return m[2]?set([...b,+m[2]]):get(b,d=>'EX00'+m[1]+unbcd(d))}
+    if(q==='TX')return get([0x1C,0],d=>'TX'+(d[0]?1:0));if(q==='TX1')return set([0x1C,0,1]);if(q==='TX0'){G.off();return set([0x1C,0,0])}
+    if(q==='ST')return get([0x0F],d=>'ST'+(d[0]===1?1:0));if(m=/^ST(\d)$/.exec(q))return set([0x0F,+m[1]]);
+    if(q==='FT')return emit('FT0');if(/^FT\d$/.test(q))return;
+    if(q==='PC')return get([0x14,0x0A],d=>{const v=two(d)/255*max();return'PC'+(p.w>10?2:1)+(p.w>10?pad(Math.round(v),3):String(Math.max(.5,Math.round(v*2)/2)).padStart(3,'0'))});
+    if(m=/^PC\d([\d.]{3,})$/.exec(q))return set([0x14,0x0A,...b2(+m[1]/max()*255)]);
+    if(LV[k]){const[c,t]=LV[k];if(!v)return get([0x14,c],d=>k+pad(Math.round(two(d)/t),3));if(/^\d{3}$/.test(v))return set([0x14,c,...b2(+v*t)])}
+    if(ST2[k]){const[s,c,z]=ST2[k],r=await talk([0x16,s],false);if(!r)return r===null?emit('?'):undefined;const l=await talk([0x14,c],false),n=l?Math.max(1,Math.round(two(l)/25.5)):1;
+      if(!v)return emit(k+pad(r[0]?n:0,z));if(!+v)return set([0x16,s,0]);return+v!==n&&l?set([0x14,c,...b2(+v*25.5)],[0x16,s,1]):set([0x16,s,1])}
+    if(k==='BC0')return v?set([0x16,0x41,+v?1:0]):get([0x16,0x41],d=>'BC0'+(d[0]?1:0));
+    if(k==='GT0')return v?set([0x16,0x12,Math.min(3,+v||2)]):get([0x16,0x12],d=>'GT0'+d[0]);
+    if(k==='PA0')return v?set([0x16,2,+v]):get([0x16,2],d=>'PA0'+d[0]);
+    if(k==='RA0'&&p.att)return v?set([0x11,+v?bcd(p.att,1)[0]:0]):get([0x11],d=>'RA0'+(d[0]?1:0));
+    if(p.lcd&&q==='DA')return get([0x14,0x19],d=>'DA'+pad(two(d),3));if(p.lcd&&(m=/^DA(\d{3})$/.exec(q)))return set([0x14,0x19,...b2(+m[1])]);
+    if(q==='SS05')return get([0x27,0x15,0],d=>{const h=unbcd(d.slice(0,5));return'SS05'+(Object.keys(SPANS).find(x=>SPANS[x]===h)||0)+'0000'});
+    if((m=/^SS05(\d)0000$/.exec(q))&&SPANS[m[1]])return set([0x27,0x15,0,...bcd(SPANS[m[1]],5)]);
+    if(q==='SS06')return get([0x27,0x14,0],d=>'SS06'+(SCM[d[0]]||'4')+'0000');if(m=/^SS06(.)0000$/.exec(q))return set([0x27,0x14,0,{4:0,7:2,A:1}[m[1]]??0]);
+    if(q==='SS04')return get([0x27,0x19,0],d=>'SS04'+(d[2]?'-':'+')+pad(two(d.slice(0,2))/100|0,2)+'.'+(Math.floor(two(d.slice(0,2))/10)%10));
+    if(m=/^SS04([+-])(\d\d)\.(\d)$/.exec(q))return set([0x27,0x19,0,...bcd(+m[2]*100+m[3]*10,2).reverse(),m[1]==='-'?1:0]);
+    if(q==='RM0')return get([0x15,2],d=>'RM0'+pad(Math.round(lerp([[0,0],[120,130],[241,255]],two(d))),3)+'000');
+    if(q==='RM5')return get([0x15,0x11],d=>'RM5'+pad(two(d),3)+'000');
+    if(q==='RM6')return get([0x15,0x12],d=>'RM6'+pad(G.swr(two(d)),3)+'000');
+    if(q==='RM4')return get([0x15,0x13],d=>'RM4'+pad(Math.min(255,Math.round(two(d)*64/120)),3)+'000');
+    if(q==='RI0')return emit('RI0'+(G.hi?1:0)+'000000');
+    emit('?')}
+  async function pump(){if(busy)return;busy=true;while(Q.length){const j=Q.shift();try{await one(j.q)}catch{}j.res()}busy=false}
+  L.write=t=>Promise.all(t.split(';').filter(Boolean).map(q=>new Promise(res=>{const j={q,res};if(/^TX\d$/.test(q)){const i=Q.findIndex(x=>!/^TX\d$/.test(x.q));Q.splice(i<0?Q.length:i,0,j)}else Q.push(j);pump()})));
+  return L}
+/* Copyright (C) 2026 Johannes Osterberg, DN9ABC. Befehle und Umrechnungen nach Hamlib (https://github.com/Hamlib/Hamlib, LGPL 2.1 oder neuer),
+   Copyright (C) der dort genannten Autoren, Namen in QUELLEN.md. SPDX-License-Identifier: GPL-3.0-or-later */
+/* ---------- Kenwood, Elecraft K4 und QRP Labs QMX ----------
+   ACHTUNG: „TX;“ ist hier keine Abfrage, sondern schaltet den Sender ein. Ob gesendet wird, sagt bei Kenwood „IF;“, beim K4 und beim QMX „TQ;“.
+   Setzbefehle bleiben unbeantwortet. Deshalb hängt an jedem ein „ID;“: Kommt vorher ein „?“, wurde er abgelehnt. */
+function kenwoodLink(L,p){
+  const G=guard(p.swr),emit=t=>onData(t+';'),wr=L.write,Q=[],k4=p.art==='k4',qmx=p.art==='qmx';let buf='',wait=null,busy=false,meter=false;
+  const talk=(cmd,pre,set)=>new Promise(res=>{const w={pre,set,err:false,done:r=>{clearTimeout(t);if(wait===w)wait=null;res(r)}},t=setTimeout(()=>w.done(undefined),400);wait=w;wr(cmd).catch(()=>w.done(undefined))});
+  // Antwort: Text hinter dem Befehl, null abgelehnt, undefined keine Antwort
+  const get=(c,pre=c)=>talk(c+';',pre,false),set=async(...C)=>{for(const c of C)if(await talk(c+';ID;','ID',true)===null)return emit('?')};
+  const zeig=(r,f)=>r===null?emit('?'):r===undefined?undefined:emit(f(r));
+  L.raw=null;L.no=p.no;
+  L.onText=t=>{buf+=t;let i;while((i=buf.indexOf(';'))>=0){const f=buf.slice(0,i).replace(/[^\x20-\x7e]/g,'');buf=buf.slice(i+1);const w=wait;if(!w)continue;
+    if(/^[?EO]$/.test(f)){if(w.set)w.err=true;else w.done(null)}else if(f.startsWith(w.pre))w.done(w.set?w.err?null:'':f.slice(w.pre.length))}if(buf.length>500)buf=''};
+  // Betriebsarten der neueren Kenwood (OM/SF) → FTX-1 und zurück
+  const OM={1:'1',2:'2',3:'3',4:'4',5:'5',6:'6',7:'7',9:'9',A:'E',B:'E',C:'8',D:'C',E:'A',F:'A'},MO={1:'1',2:'2',3:'3',7:'7',4:'4',B:'4',5:'5',D:'5',6:'6',9:'9',8:'C',C:'D',A:'E'};
+  async function modeGet(){let r;
+    if(qmx)return zeig(await get('MD'),x=>'MD0'+({6:'C',9:'8',8:'0'}[x[0]]||x[0])); // 6 ist DiGi, 8 der SWR-Abgleich
+    if(p.art===990)return zeig(await get('OM0'),x=>'MD0'+(OM[x[0]]||'0'));
+    if(p.art===890)return zeig(await get('SF0'),x=>'MD0'+(OM[x[11]]||'0'));
+    r=await get('MD');if(!r)return zeig(r);const m=r[0];
+    if(k4){if(!'69'.includes(m))return emit('MD0'+m);const d=await get('DT');return emit('MD0'+(d?.[0]==='0'?m==='6'?'C':'8':m))}
+    const d=await get('DA');return emit('MD0'+(d?.[0]==='1'?{1:'8',2:'C',4:'A'}[m]||m:m))}
+  async function modeSet(c){
+    if(qmx){const m={C:'6',8:'9'}[c]||c;return'1235679'.includes(m)&&!(m===c&&'69'.includes(c))?set('MD'+m):emit('?')}
+    if(p.art===990)return MO[c]?set('OM0'+MO[c]):emit('?');
+    if(p.art===890){const r=await get('SF0');if(!r||!MO[c])return emit('?');return set('SF0'+r.slice(0,11)+MO[c]+r.slice(12))}
+    // K4: Ein Wechsel mit DT kann die gemerkte Seitenlage zurückholen, deshalb MD danach noch einmal
+    const data={8:'1',C:'2',A:'4'}[c],b={B:'4',D:'5',E:'6'}[c]||c;
+    if(k4)return c==='C'||c==='8'?set('MD6','DT0',c==='C'?'MD6':'MD9'):/^[1-7]$/.test(b)?set('MD'+b):emit('?');
+    return data?set('MD'+data,'DA1'):/^[1-79]$/.test(b)?set('MD'+b,...'1245'.includes(b)?['DA0']:[]):emit('?')}
+  /* Anzeigen beim Senden. 590 und K4 liefern alle auf einmal, 890 und 990 müssen dafür erst eingeschaltet werden (1 = ALC, 2 = SWR). */
+  async function meterGet(q){
+    if(qmx)return q==='RM5'?zeig(await get('PC'),x=>'RM5'+pad(Math.min(255,Math.round((+x||0)/p.w/10*255)),3)+'000'):q==='RM6'?zeig(await get('SW'),x=>'RM6'+pad(Math.min(255,+x?G.swr(+x):0),3)+'000'):emit('?');
+    if(k4){const r=await get('TM');if(!r||!/^\d{12}/.test(r))return zeig(r,()=>'?');const[alc,,fwd,swr]=r.match(/\d{3}/g).map(Number);
+      return emit(q+pad(Math.min(255,q==='RM6'?G.swr(swr):q==='RM4'?Math.max(0,alc-4)*8:Math.round(fwd/p.w*255)),3)+'000')}
+    if(q==='RM5')return zeig(await get(p.art===890?'SM':'SM0'),x=>'RM5'+pad(Math.min(255,Math.round(+x/p.s*255)),3)+'000');
+    if(p.art!==590&&!meter){meter=true;await set('RM11','RM21')}
+    const nr=p.art===590?{RM6:'1',RM4:'3'}[q]:{RM6:'2',RM4:'1'}[q];
+    return zeig(await get('RM','RM'+nr),x=>q+pad(Math.min(255,q==='RM6'?G.swr(+x):Math.round(+x*64/p.alc)),3)+'000')}
+  async function one(q){let m;const k=q.slice(0,3),v=q.slice(3);
+    if(q==='FA')return zeig(await get('FA'),x=>'FA'+x.slice(-9));if(m=/^FA(\d{9})$/.exec(q))return set('FA'+pad(m[1],11));
+    if(q==='MD0')return modeGet();if(m=/^MD0(.)$/.exec(q))return modeSet(m[1]);
+    if(q==='TX')return zeig(await get(k4||qmx?'TQ':'IF'),x=>'TX'+((k4||qmx?x[0]:x[26])==='1'?1:0));
+    // Split ist auch an, wenn das Gerät gar nicht auf VFO A hört
+    if(q==='ST')return k4||qmx?zeig(await get('FT'),x=>'ST'+(x[0]==='1'?1:0)):zeig(await get('IF'),x=>'ST'+(x[30]==='1'||x[28]!=='0'?1:0));
+    if(q==='ST0')return k4||qmx||p.art===590?set('FR0','FT0'):set('TB0','FR0');if(q==='ST1')return emit('?');
+    if(q==='FT')return emit('FT0');if(/^FT\d$/.test(q))return;
+    if(qmx){if(q==='PC')return emit('PC1'+pad(p.w,3));if(k==='PC1'||q==='RM0')return emit('?');if(q==='RI0')return zeig(await get('SR'),x=>'RI0'+(x[0]==='1'||G.hi?1:0)+'000000')}
+    if(q==='PC')return zeig(await get(k4?'PCX':'PC','PC'),x=>'PC2'+pad(x[3]==='L'?Math.round(x.slice(0,3)/10):+x.slice(0,3),3));
+    if(m=/^PC\d([\d.]{3,})$/.exec(q)){const w=Math.min(p.w,+m[1]);return set(k4?w<=10?'PC'+pad(Math.max(1,Math.round(w*10)),3)+'L':'PC'+pad(Math.round(w),3)+'H':'PC'+pad(Math.max(5,Math.round(w)),3))}
+    if(p.lv[k]){const[c,x]=p.lv[k],t=x/(k==='SQ0'?100:255);return v?set(c+pad(Math.round(v*t),3)):zeig(await get(c),r=>k+pad(Math.min(255,Math.round(+r.slice(0,3)/t)),3))}
+    if(p.sw[k]){const z=k==='NL0'?3:k==='RL0'?2:1;return v?set(p.sw[k]+(+v?1:0)):zeig(await get(p.sw[k]),r=>k+pad(r[0]==='0'?0:1,z))}
+    if(k==='GT0'&&p.art===890)return v?set('GC'+(4-Math.min(3,+v||2))):zeig(await get('GC'),r=>'GT0'+(r[0]==='0'?0:4-r[0])); // langsam und schnell sind vertauscht
+    if(k==='PA0'&&(p.art===590||p.art===890))return v?set('PA'+v):zeig(await get('PA'),r=>'PA0'+r[0]);
+    if(k==='RA0'&&p.art===590)return v?set('RA0'+(+v?1:0)):zeig(await get('RA'),r=>'RA0'+(+r.slice(0,2)?1:0));
+    if(k==='RA0'&&p.art===890)return v?set('RA'+(+v?1:0)):zeig(await get('RA'),r=>'RA0'+(r[0]==='0'?0:1));
+    if(k4&&q==='SH0')return zeig(await get('BW'),x=>'SH00'+pad(Math.min(99,Math.round(x.slice(0,4)/5)),2));if(k4&&(m=/^SH00(\d\d)$/.exec(q)))return set('BW'+pad(m[1]*5,4));
+    if(q==='RM0')return zeig(await get(k4||p.art===890?'SM':'SM0'),x=>'RM0'+pad(Math.round(lerp([[0,0],[p.s/2,130],[p.s,255]],+x)),3)+'000');
+    if(/^RM[456]$/.test(q))return meterGet(q);if(q==='RI0')return emit('RI0'+(G.hi?1:0)+'000000');
+    emit('?')}
+  async function pump(){if(busy)return;busy=true;while(Q.length){const j=Q.shift();try{await one(j.q)}catch{}j.res()}busy=false}
+  // Senden ein und aus wartet nie auf andere Befehle. TX1 nimmt bei Kenwood den Ton vom DATA-Eingang, beim K4 und beim QMX gibt es nur TX.
+  L.write=t=>Promise.all(t.split(';').filter(Boolean).map(q=>{if(q==='TX1')return wr(k4||qmx?'TX;':'TX1;');if(q==='TX0'){G.off();return wr('RX;')}return new Promise(res=>{Q.push({q,res});pump()})}));
+  return L}
+/* ---------- Anschluss und Geräteerkennung ---------- */
+/* USB-Chips der Funkgeräte: Silicon Labs CP210x (FTX-1 und die meisten), FTDI, Icom (IC-705, IC-905). Beim FTX-1 kann der dritte Anschluss „usbmodem“ kein CAT. */
+const USBCHIPS=[{usbVendorId:0x10c4},{usbVendorId:0x0403},{usbVendorId:0x0c26}],BAUD=[38400,4800,115200,9600,19200];
+/* Welcher Chip in K4 und QMX steckt, ist nicht belegt, dort zeigt Chrome deshalb alle Anschlüsse */
+const waehlePort=()=>navigator.serial.requestPort(rigInfo(rigName)?.alle?{}:{filters:USBCHIPS});
+
+async function openSerial(port,baud){
+  await port.open({baudRate:baud,dataBits:8,stopBits:1,parity:'none',flowControl:'none'});
+  // RTS und DTR aus: Je nach Menü schalten sie den Sender ein. Kenwood antwortet ohne RTS nicht, deshalb dort an, aber nur wenn das Gerät ausgewählt ist.
+  try{await port.setSignals({dataTerminalReady:false,requestToSend:rigInfo(rigName)?.fam==='kenwood'})}catch{}
+  const w=port.writable.getWriter(),r=port.readable.getReader(),enc=new TextEncoder(),dec=new TextDecoder();
+  let closing=false;const L={raw:null,onText:null,no:null,bytes:u=>w.write(u),write:s=>w.write(enc.encode(s)),
+    close:async()=>{closing=true;try{await w.close()}catch{}try{await r.cancel()}catch{}await reading;try{w.releaseLock();r.releaseLock()}catch{}try{await port.close()}catch{}}};
+  const reading=(async()=>{try{for(;;){const{value,done}=await r.read();if(done)break;if(L.raw)L.raw(value);else(L.onText||onData)(dec.decode(value))}if(!closing)setTimeout(()=>lost('Verbindung verloren.'))}catch(e){if(!closing)setTimeout(()=>lost('Verbindung verloren: '+e.message))}})();
+  return L}
+
+/* Erkennen: Es gehen nur Fragen nach der Kennung hinaus, nie „TX;“, denn das würde manche Geräte auf Senden schalten.
+   Ergebnis: {n Name, L Anschluss mit Übersetzer}, {id} für ein unbekanntes Gerät oder null */
+const frage=(L,cmd,muster,ms)=>new Promise(res=>{let b='';const zu=r=>{clearTimeout(t);L.onText=()=>{};res(r)},t=setTimeout(()=>zu(null),ms);
+  L.onText=x=>{b=(b+x).slice(-200);const m=muster.exec(b.replace(/[^\x20-\x7e]/g,''));if(m)zu(m[1])};L.write(cmd).catch(()=>zu(null))});
+async function erkenne(L){let id=null;for(let i=0;i<2&&!id;i++)id=await frage(L,'ID;',/ID(\d{3,4});/,500);
+  if(id==='0840'){L.onText=null;return{n:'FTX-1',L}}
+  if(YAESU[id])return{n:YAESU[id].n,L:yaesuLink(L,YAESU[id])};
+  if(id==='017')id=/4/.test(await frage(L,'OM;',/OM([^;]*);/,500)||'')?'K4':'017';
+  if(id==='020'&&(/^QC/.test(await frage(L,'OM;',/OM([^;]*);/,500)||'')||/QMX/.test(await frage(L,'VN;',/VN([^;]*);/,500)||'')))id='QMX';
+  if(KENWOOD[id])return{n:KENWOOD[id].n,L:kenwoodLink(L,KENWOOD[id])};
+  if(id)return{id};
+  const a=await civFind(L);return a===null?null:{n:ICOM[a].n,L:icomLink(L,a)}}
+/* Baudraten durchprobieren. Ergebnis zusätzlich: {fehler}, wenn sich der Anschluss nicht öffnen lässt */
+async function sucheGeraet(port,bauds,sag){
+  for(const baud of bauds){sag('Suche Funkgerät mit '+baud+' Baud …');let L;try{L=await openSerial(port,baud)}catch(fehler){return{fehler}}
+    const r=await erkenne(L);if(r?.L)return{...r,baud};await L.close();if(r)return r}
+  return null}
+/* ---------- CAT-Verkehr ----------
+   Die App spricht immer die Befehle des FTX-1, für andere Geräte übersetzt geraete-tabelle.js.
+   Jede App legt vorher TAKT fest: oft, selten und beim Senden abgefragte Werte. */
+/* Uhr der App: Computeruhr plus Korrektur in ms (nach den empfangenen Stationen ausgeglichen) */
+let clkOff=0;const clk=()=>Date.now()+clkOff;
+const FMIN=30000,FMAX=470000000;
+const MODES={1:'LSB',2:'USB',3:'CW-U',7:'CW-L',5:'AM',D:'AM-N',4:'FM',B:'FM-N',H:'C4FM-DN',I:'C4FM-VW',8:'DATA-L',C:'DATA-U',A:'DATA-FM',F:'DATA-FM-N',6:'RTTY-L',9:'RTTY-U',E:'PSK'};
+
+/* ---------- Zustand ---------- */
+const st={};let na=new Set(),hold={};
+const mode=s=>st['MD'+s]||'',freq=s=>+(st[s?'FB':'FA']||0);
+
+let link=null,pending=null,rxBuf='',sets=new Map(),misses=0,everOk=false;
+function send(s){if(!link)return Promise.resolve();return link.write(s).catch(e=>lost('Schreibfehler: '+e.message))}
+function onData(t){rxBuf+=t;let i;while((i=rxBuf.indexOf(';'))>=0){const f=rxBuf.slice(0,i).replace(/[^\x20-\x7e]/g,'');rxBuf=rxBuf.slice(i+1);frame(f)}
+  if(rxBuf.length>500)rxBuf=''}
+function frame(f){
+  if(f==='?'){if(!pending)return;
+    // Bei "Setzen + Lesen" gehört das erste "?" zum Setzbefehl, die Leseantwort folgt noch.
+    if(pending.set&&!pending.err){pending.err=true;return}
+    pending.done('reject');return}
+  apply(f);if(pending&&f.startsWith(pending.prefix)&&f.length>pending.prefix.length)pending.done('ok')}
+function exchange(set,read,ms=700){return new Promise(res=>{
+  const p={set,prefix:read.slice(0,-1),err:false,done:r=>{clearTimeout(p.t);if(pending===p)pending=null;res({r,err:p.err})}};
+  p.t=setTimeout(()=>p.done('timeout'),ms);pending=p;send((set||'')+read)})}
+/* Setzbefehle werden je Schlüssel zusammengefasst: beim Ziehen zählt nur der letzte Wert. */
+function put(key,set,read,val){if(!link||link.no?.test(set))return;
+  if(val!==undefined){st[key]=val;hold[key]=clk()+900}
+  sets.set(key,{set,read});draw()}
+async function run(L){let fi=0,si=0;
+  while(link===L){
+    const [k]=sets.keys();
+    if(k!==undefined){const j=sets.get(k);sets.delete(k);const x=await exchange(j.set,j.read);
+      if(x.err){delete hold[k];note('Das Funkgerät hat den Befehl '+j.set+' abgelehnt. Er ist in dieser Betriebsart oder Ausstattung nicht verfügbar.');const again=await exchange('',j.read);tally(again.r)}
+      else tally(x.r);
+      if(j.cb)j.cb(x.r);
+      continue}
+    let q;const tx=st.TX&&st.TX!=='0';
+    const list=tx?TAKT.senden:TAKT.oft;
+    if(fi<list.length)q=list[fi++];
+    else{fi=0;q=TAKT.selten[si++%TAKT.selten.length];if(na.has(q))continue}
+    const x=await exchange('',q);tally(x.r);
+    if(x.r==='reject'){na.add(q);draw()}
+    await sleep(12);
+  }}
+function tally(r){if(r!=='timeout'){if(misses>=4)status('Verbunden','ok');misses=0;return}
+  if(++misses===4)status('Funkgerät antwortet nicht','bad')}
+
+function apply(f){const c=f.slice(0,2),v=f.slice(2);let k,x;
+  if(c==='FA'||c==='FB'){if(!/^\d{9}$/.test(v))return;k=c;x=v}
+  else if(['AG','RG','SQ','NL','SM'].includes(c)){if(!/^[01]\d{3}$/.test(v))return;k=c+v[0];x=+v.slice(1)}
+  else if(c==='RL'){k=c+v[0];x=+v.slice(1)}
+  else if(c==='SH'){k=c+v[0];x=+v.slice(2)}
+  else if(['MD','GT','BC','NA','PA','RA'].includes(c)){if(v.length!==2)return;k=c+v[0];x=v[1]}
+  else if(c==='RM'){if(!/^\d{7}$/.test(v))return;if(v[0]==='0'){apply('SM0'+v.slice(1,4));apply('SM1'+v.slice(4));return}k=c+v[0];x=+v.slice(1,4)}
+  else if(c==='PC'){k=c;x=+v.slice(1);st.PCh=v[0]}
+  else if(c==='RI'){if(v.length!==8)return;k='RI';x=v[1]}
+  else if(c==='DA'){if(!/^(\d{3}|\d{6}|\d{8})$/.test(v))return;k=c;x=v}
+  else if(c==='EX'){k=c+v.slice(0,6);x=v.slice(6)}
+  else if(c==='MG'){k=c;x=+v}
+  else if(c==='AC'){k=c;x=v[2];st.ACp=v.slice(0,2)}
+  else if(['TX','ST','FT','LK','ID'].includes(c)){k=c;x=v}
+  else return;
+  if(typeof x==='number'&&Number.isNaN(x))return;
+  if(hold[k]>clk())return;
+  if(c==='MD'&&st[k]!==x)na.clear();
+  if(k==='TX'&&x==='1'&&!keyed&&clk()-releasedAt<2000)send('TX0;'); // Sicherheitsnetz nach dem Loslassen
+  if(st[k]!==x){st[k]=x;draw()}}
+
+/* ---------- Verbinden ---------- */
+let port=null;
+function status(t,c=''){$('status').textContent=t;$('status').className=c}
+function note(t){$('msg').textContent=RN(t);$('msg').hidden=!t;clearTimeout(note.t);if(t&&link)note.t=setTimeout(()=>note(''),7000)}
+function reset(){setRig(myRig);for(const k in st)delete st[k];sets.clear();na.clear();hold={};misses=0;rxBuf='';everOk=false;disarm()}
+function begin(label){everOk=true;note('');status(label,'ok');$('connect').textContent='Trennen';$('connect').classList.add('ab');$('connect').disabled=false;$('baud').hidden=true;run(link);draw()}
+const KEIN_WEBSERIAL='Dieser Browser unterstützt kein Web Serial. Öffne die Seite in Google Chrome oder Microsoft Edge auf dem Computer.';
+async function connect(){
+  if(!('serial'in navigator)){note(KEIN_WEBSERIAL);return}
+  try{port=await waehlePort()}
+  catch(e){note('Es wurde kein Anschluss gewählt.\n• '+(rigName==='FTX-1'?'Wähle im Fenster von Chrome einen Eintrag „CP2105 Dual USB to UART Bridge Controller“ und klicke auf „Verbinden“. Beide Einträge funktionieren.':rigName==='QMX'?'Wähle im Fenster von Chrome den Eintrag „QMX Transceiver“ und klicke auf „Verbinden“.':'Wähle im Fenster von Chrome den Eintrag deines Funkgeräts und klicke auf „Verbinden“. Gibt es zwei, probiere beide.')+'\n• Ist die Liste leer, ist das USB-Kabel nicht verbunden oder das FTX-1 ausgeschaltet.'+(rigInfo(rigName)?.alle?'':'\n• Der K4 erscheint erst, wenn du ihn oben als Funkgerät auswählst.')+'\n• Erscheint gar kein Fenster, öffne die Seite in Google Chrome oder Microsoft Edge.'+(e.name==='NotFoundError'?'':'\n('+e.message+')'));return}
+  reset();$('connect').disabled=true;const fest=+$('baud').value,r=await sucheGeraet(port,fest?[fest]:BAUD,t=>status(t));
+  if(r?.L){link=r.L;rxBuf='';keepRig(r.n);begin((r.n==='FTX-1'?'Verbunden, ':r.n+' verbunden, ')+r.baud+' Baud');return}
+  end();
+  if(r?.fehler)return note('Der Anschluss lässt sich nicht öffnen. Läuft ein anderes Programm (z. B. WSJT-X), das ihn belegt?\n'+r.fehler.message);
+  note(r?.id?'Dieses Gerät (ID '+r.id+') kennt die App nicht.':'Kein Funkgerät antwortet. Bitte prüfen:\n'+(rigName==='FTX-1'?'• Ist das Funkgerät eingeschaltet und beim FTX-1 die MAIN-Firmware mindestens 1.08?':'• Ist das Funkgerät eingeschaltet?')+(rigName.startsWith('IC')?'\n• Icom: Steht die CI-V-Adresse auf Werkseinstellung?':'')+(rigName==='FTX-1'?'\n• Hast du ein anderes Gerät? Wähle es oben zuerst aus, sonst antworten manche Kenwood-Geräte nicht.':'')+(rigName===OFFEN?'\n• Wähle dein Gerät oben aus, sonst antworten manche Kenwood-Geräte nicht.':'')+'\n• Zeigt das Gerät mehrere Anschlüsse? Probiere auch den anderen.')}
+function end(){link=null;port=null;pending&&pending.done('timeout');reset();status('Nicht verbunden');$('connect').textContent='Verbinden';$('connect').classList.remove('ab');$('connect').disabled=$('baud').hidden=false;draw()}
+async function disconnect(){release();const L=link;if(!L)return;await L.write('TX0;').catch(()=>{});
+  if(volBack>0&&st.AG0===0)await L.write('AG0'+pad(volBack,3)+';').catch(()=>{});if(dimBack())await L.write(dimBack()).catch(()=>{})
+  link=null;await L.close();end()}
+function lost(t){if(!link)return;const L=link,k=keyed;end();L.close();note(t+(k?'\nPrüfe am Funkgerät, ob es noch sendet, und schalte es im Zweifel aus.':''))}
+$('connect').onclick=()=>link?disconnect():connect();
+
+/* ---------- Senden ein und aus ---------- */
+let keyed=false,releasedAt=0,pttTimer,txSrc=null;
+function release(){if(!keyed)return;keyed=false;if(txSrc){const x=txSrc;txSrc=null;x.onended=null;try{x.stop()}catch{}}releasedAt=clk();clearTimeout(pttTimer);send('TX0;');draw()}
+function disarm(){release();$('arm').checked=false}
+$('arm').onchange=()=>{if(!$('arm').checked)release();draw()};
+addEventListener('pagehide',release);
+
+/* ---------- Bausteine ---------- */
+function setFreq(s,f){f=Math.round(f);if(!(f>=FMIN&&f<=FMAX)){note('Frequenz außerhalb des Bereichs 0,03 bis 470 MHz.');return}
+  const c=s?'FB':'FA',v=pad(f,9);put(c,c+v+';',c+';',v)}
+function parseFreq(t){t=t.trim().replace(/\s|mhz/gi,'').replace(/,/g,'.');if(!/^\d+(\.\d+)*$/.test(t))return NaN;
+  const n=t.split('.').length-1;if(n>1)return+t.replace(/\./g,'');const x=+t;if(n)return x*1e6;return x<=470?x*1e6:x<=470000?x*1e3:x}
+const fmt=f=>{const s=pad(f,9);return (+s.slice(0,3))+'.'+s.slice(3,6)+'.'+s.slice(6)};
+
+/* Umrechnung der Rohwerte 0-255, Stützstellen aus Hamlib (rigs/yaesu/ftx1): allgemeine
+   Yaesu-Werte, am FTX-1 noch nicht nachgemessen, also nur Näherung. PO wird bewusst nur als Balken gezeigt. */
+const komma=(v,n)=>v.toFixed(n).replace('.',',');
+const swrText=x=>x>=242?'über 5':'≈ '+komma(lerp([[12,1],[39,1.35],[65,1.5],[89,2],[242,5]],x),1);
+const alcText=x=>Math.min(100,Math.round(x/.64))+' %';
+function meter(n,f){const b=mk('b'),v=mk('span');return{el:mk('div',{className:'meter'},mk('span',{textContent:n}),mk('div',{className:'bar'},b),v),set(x){b.style.width=(x||0)/2.55+'%';v.textContent=x===undefined?(n==='Sendet'?'':'–'):f?f(x):x;v.title=x===undefined?'':'Rohwert '+x}}}
+const MTR={RM5:meter('Sendet',()=>''),RM6:meter('SWR',swrText),RM4:meter('ALC',alcText)};
+/* S: Funktionen, die nach jeder Änderung die Anzeige nachziehen */
+const S=[];
+function slider(box,name,key,min,max,set,read,show=v=>v){const out=mk('output'),i=mk('input',{type:'range',min,max});
+  i.oninput=()=>put(key(),set(+i.value),read(),+i.value);
+  box.append(mk('label',{},name,out,i));S.push(()=>{const v=st[key()];const fix=key()==='PC'&&rigInfo(rigName)?.fix;i.disabled=!link||v===undefined||na.has(read())||!!fix;if(key()==='PC'){const amp=st.PCh==='2';i.min=amp?5:.5;i.step=amp?1:.5;i.max=amp?rigInfo(rigName)?.w||100:10}if(v!==undefined)i.value=v;out.textContent=v===undefined?'–':fix?'fest':show(v)});return i}
+const leistung=box=>slider(box,'Sendeleistung',()=>'PC',5,10,v=>`PC${st.PCh||1}${pad(v,3)};`,()=>'PC;',v=>String(v).replace('.',',')+' W');
+let queued=false;
+function draw(){if(!queued){queued=true;setTimeout(()=>{queued=false;render()},16)}}
+function render(){$('arm').disabled=!link;const tx=keyed||st.TX&&st.TX!=='0';S.forEach(f=>f());for(const k in MTR)MTR[k].set(tx&&!(k==='RM6'&&!(st.RM5>3))?st[k]:undefined)}
+/* ================= SSTV ================= */
+const Sstv=SstvCore(),komma2=(v,n=3)=>v.toFixed(n).replace('.',','),mhz=f=>{const s=(f/1e6).toFixed(6).replace(/0{1,3}$/,'');return s.replace('.',',')+' MHz'};
+/* Übliche SSTV-Frequenzen nach den Bandplänen der IARU Region 1: kHz, Betriebsart (8 DATA-L, C DATA-U, A DATA-FM), Name */
+const QALL=[[3735,'8','80m'],[7165,'8','40m'],[14230,'C','20m'],[21340,'C','15m'],[28680,'C','10m'],[144500,'A','2m'],[433400,'A','70cm'],[145800,'A','ISS']],qrg=()=>QALL.find(q=>q[0]===+$('ftBand').value)||QALL[0],DATA='8CA',isData=m=>!!m&&DATA.includes(m),fm=()=>st.MD0==='A';
+const SWB={'160 m':[1.81,2],'80 m':[3.5,3.8],'60 m':[5.3515,5.3665],'40 m':[7,7.2],'20 m':[14,14.35],'17 m':[18.068,18.168],'15 m':[21,21.45],'12 m':[24.89,24.99],'10 m':[28,29.7],'6 m':[50,52],'4 m':[70.15,70.2],'2 m':[144,146],'70 cm':[430,440]};
+const utc=(t,s)=>new Date(t).toISOString().slice(11,s?19:16),day=t=>new Date(t).toISOString().slice(0,10);
+const me=store('ft8me')||{call:'',grid:''};let qsos=store('svlog')||[];
+const dauer=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+pad(s%60,2)};
+let bandNow='';
+const bandOf=f=>{const m=f/1e6;return[[1.8,2,'160m'],[3.5,4,'80m'],[5,5.5,'60m'],[7,7.3,'40m'],[10,10.2,'30m'],[14,14.4,'20m'],[18,18.2,'17m'],[21,21.5,'15m'],[24.8,25,'12m'],[28,29.7,'10m'],[50,54,'6m'],[70,71,'4m'],[144,148,'2m'],[420,450,'70cm']].find(b=>m>=b[0]&&m<=b[1])?.[2]||''};
+leistung($('pwF'));
+
+const ask=q=>new Promise(res=>{const t=setTimeout(()=>res('timeout'),2500);sets.set('ask'+q,{set:'',read:q,cb:r=>{clearTimeout(t);res(r)}})});
+const idle=async L=>{for(let i=0;i<120&&link===L&&(sets.size||pending&&pending.set!==''&&pending.set!=null);i++)await sleep(50);await sleep(250);return link===L};
+/* ---------- Empfang ---------- */
+let wf=null,wfBusy=false,rx=null,sv=null;const W=1024,WF_MAX=3500;
+const sp=$('wfSpec').getContext('2d'),fa=$('wfFall').getContext('2d',{willReadFrequently:true}),svC=$('svPic').getContext('2d');
+const svSay=t=>{$('svState').textContent=t},svIdle=()=>svSay(wf?'Warte auf ein Bild …':'Empfang ist aus.');
+/* Während des Sendens und kurz danach nicht zuhören, sonst dekodiert die App ihr eigenes Bild */
+function capture(a){if(wf&&rx&&!keyed&&clk()-releasedAt>400)rx.push(a)}
+function svDraw(all){const g=sv.g,n=Sstv.count(g),q=g.m.rows||1,w=g.m.W,T=g.m.T*g.m.H/q/1000;if(all)sv.done=0;
+  for(let r=Math.max(0,sv.done-(g.m.type==='r36'?1:0));r<n;r++){const im=svC.createImageData(w,q);Sstv.draw(g,r,im.data,0);svC.putImageData(im,0,r*q)}sv.done=n;
+  svSay(`Bild kommt an: ${g.m.n}, noch ${dauer(T*(1-n*q/g.m.H))}`);$('svProg').style.width=100*n*q/g.m.H+'%'}
+const svEv={now:()=>clk(),
+  image(g){g.f=freq(0);sv={g,done:0};const c=$('svPic');c.width=g.m.W;c.height=g.m.H;c.hidden=false;$('svEmpty').hidden=true;svC.fillStyle='#101213';svC.fillRect(0,0,g.m.W,g.m.H);svDraw(true);draw()},
+  redo(g){if(sv?.g===g)svDraw(true)},line(g){if(sv?.g===g&&Sstv.count(g)>sv.done)svDraw()},
+  async end(g){if(sv?.g!==g)return;const n=Sstv.count(g)*(g.m.rows||1);if(n>=24)svDraw(true);sv=null;$('svProg').style.width='0';svIdle();draw();if(n<24){$('svPic').hidden=true;$('svEmpty').hidden=false;return}
+    const c=mk('canvas',{width:g.m.W,height:n});c.getContext('2d').drawImage($('svPic'),0,0);g.U=g.V=null;const blob=await new Promise(r=>c.toBlob(r,'image/png'));storePic({id:g.t,n:g.m.n,f:g.f,part:n<g.m.H*.95,blob})}};
+const LUT=(()=>{const c=[[0,10,14,24],[.35,28,62,120],[.6,60,150,170],[.8,240,180,90],[1,255,250,235]],o=[];
+  for(let i=0;i<256;i++){const x=i/255,j=c.findIndex(e=>e[0]>=x)||1,a=c[j-1],b=c[j],t=(x-a[0])/(b[0]-a[0]);o.push([1,2,3].map(n=>a[n]+(b[n]-a[n])*t))}return o})();
+for(const[h,t]of[[1200,'Takt'],[1500,'Schwarz'],[2300,'Weiß']]){const e=mk('span',{textContent:t});e.style.left=h/WF_MAX*100+'%';$('wfMark').append(e)}
+const askAudio=id=>navigator.mediaDevices.getUserMedia({audio:{deviceId:id?{exact:id}:undefined,echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+async function wfStart(id){if(wfBusy)return;wfBusy=true;wfStop();let stream=null,ctx=null;
+  try{
+    if(!navigator.mediaDevices)throw new Error('Audioeingang nicht verfügbar');
+    stream=await askAudio(id);
+    const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'&&d.deviceId!=='default');let use=stream.getAudioTracks()[0].getSettings().deviceId;
+    const usb=devs.find(d=>/usb.*(audio|codec)|codec/i.test(d.label));
+    if(!id&&usb&&usb.deviceId!==use){stream.getTracks().forEach(t=>t.stop());stream=await askAudio(usb.deviceId);use=usb.deviceId}
+    $('wfDev').replaceChildren(...devs.map((d,i)=>mk('option',{value:d.deviceId,textContent:d.label||'Eingang '+(i+1)})));$('wfDev').value=use;$('wfDev').disabled=false;
+    const lab=stream.getAudioTracks()[0].label;if(!/usb|codec|c-media/i.test(lab))note('Der Empfang kommt gerade von „'+(lab||'unbekannter Eingang')+'“, nicht vom FTX-1. Wähle unter „Empfang von“ das „USB Audio Device“.');
+    ctx=new AudioContext({sampleRate:12000});const an=ctx.createAnalyser(),mute=ctx.createGain();an.fftSize=4096;an.smoothingTimeConstant=.3;mute.gain.value=0;an.connect(mute).connect(ctx.destination);
+    const input=ctx.createGain();input.connect(an);rx=Sstv.Rx(ctx.sampleRate,svEv);await tap(ctx,input,mute);await listOut();ctx.createMediaStreamSource(stream).connect(input);stream.getAudioTracks()[0].onended=()=>{wfStop();note('Der Audioeingang wurde getrennt.')};
+    await ctx.resume();
+    wf={ctx,stream,an,buf:new Float32Array(an.frequencyBinCount),floor:null};wf.timer=setInterval(wfDraw,60);
+    fa.fillStyle='#101213';fa.fillRect(0,0,W,110);$('wfBox').hidden=false;$('wfGo').textContent='Empfang stoppen';$('wfGo').classList.remove('on')}
+  catch(e){stream&&stream.getTracks().forEach(t=>t.stop());ctx&&ctx.close();
+    note(e.name==='NotAllowedError'?'Der Browser darf nicht auf den Audioeingang zugreifen. Erlaube das Mikrofon für diese Seite und in den macOS-Einstellungen für Chrome.':'Audioeingang lässt sich nicht öffnen: '+e.message)}
+  wfBusy=false;svIdle();draw()}
+function wfStop(){if(!wf)return;const w=wf;clearInterval(w.timer);rx?.stop();wf=null;rx=null;w.stream.getTracks().forEach(t=>{t.onended=null;t.stop()});w.ctx.close();$('wfBox').hidden=true;$('wfGo').textContent='Empfang starten';$('wfGo').classList.add('on');svIdle();draw()}
+function wfDraw(){const{an,buf,ctx}=wf;an.getFloatFrequencyData(buf);const hz=ctx.sampleRate/an.fftSize,row=new Float32Array(W);
+  for(let x=0;x<W;x++){const lo=Math.max(1,Math.floor(x/W*WF_MAX/hz)),hi=Math.max(lo,Math.floor((x+1)/W*WF_MAX/hz));let m=-160;for(let i=lo;i<=hi;i++)m=Math.max(m,buf[i]);row[x]=m}
+  const med=Float32Array.from(row).sort()[W>>1];wf.floor=wf.floor===null?med:wf.floor+(med-wf.floor)*.05;const min=wf.floor-5,n=v=>Math.max(0,Math.min(1,(v-min)/42));
+  fa.drawImage($('wfFall'),0,1);const im=fa.createImageData(W,1);sp.clearRect(0,0,W,50);sp.beginPath();
+  for(let x=0;x<W;x++){const v=n(row[x]),c=LUT[Math.round(v*255)];im.data.set([c[0],c[1],c[2],255],x*4);sp.lineTo(x,48-v*46)}fa.putImageData(im,0,0);sp.strokeStyle='#f0b45a';sp.lineWidth=1.5;sp.stroke()}
+$('wfGo').onclick=()=>wf?wfStop():wfStart();$('wfDev').onchange=()=>wfStart($('wfDev').value);
+$('svMan').append(...Object.keys(Sstv.M).map(n=>mk('option',{value:n,textContent:n})));
+$('svManGo').onclick=()=>{if(!rx||keyed)return;if(sv)rx.stop();else rx.start($('svMan').value)};
+
+/* Bilder bleiben im Browser gespeichert (IndexedDB), bis man sie löscht */
+const idb=new Promise((ok,no)=>{const r=indexedDB.open('sstv',1);r.onupgradeneeded=()=>r.result.createObjectStore('bilder',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});idb.catch(()=>{});
+const db=async(mode,f)=>{const d=await idb;return new Promise((ok,no)=>{const q=f(d.transaction('bilder',mode).objectStore('bilder'));q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})};
+const save=(blob,name)=>{const a=mk('a',{href:URL.createObjectURL(blob),download:name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+const picName=(k,t)=>k+'-'+new Date(t).toISOString().slice(0,16).replace(/[T:]/g,'-')+'.png';
+async function storePic(p){try{await db('readwrite',s=>s.put(p));drawPics()}catch{note('Das Bild ließ sich nicht im Browser speichern und wird deshalb heruntergeladen.');save(p.blob,picName('sstv',p.id))}}
+let urls=[];async function drawPics(){let L=[];try{L=await db('readonly',s=>s.getAll())}catch{}urls.forEach(u=>URL.revokeObjectURL(u));urls=[];L.sort((a,b)=>b.id-a.id);$('picNone').hidden=!!L.length;$('picCount').textContent=L.length;
+  $('pics').replaceChildren(...L.map(x=>{const u=URL.createObjectURL(x.blob);urls.push(u);const cap=day(x.id)+' '+utc(x.id)+' UTC';
+    return mk('figure',{},mk('a',{href:u,target:'_blank',title:'Groß ansehen'},mk('img',{src:u,alt:'SSTV '+cap,loading:'lazy'})),mk('figcaption',{},mk('span',{textContent:cap}),mk('span',{textContent:x.n+(x.f?'  '+mhz(x.f):'')}),x.part?mk('span',{textContent:'unvollständig'}):''),
+      mk('div',{className:'act'},mk('button',{className:'sy-antwort',textContent:'Antworten',onclick:()=>reply(x)}),mk('button',{className:'sy-laden',textContent:'Speichern',onclick:()=>save(x.blob,picName('sstv',x.id))}),mk('button',{className:'sy-weg',textContent:'Löschen',onclick:async e=>{const b=e.currentTarget;if(b.sure){await db('readwrite',s=>s.delete(x.id));drawPics();return}b.sure=true;b.textContent='Wirklich?';setTimeout(()=>{b.sure=false;b.textContent='Löschen'},3000)}})))}))}
+
+/* ---------- Bild gestalten ---------- */
+const ed={img:null,z:1,x:.5,y:.5,tpl:'cq',inset:null};
+const TX_FIRST=['Martin 1','Scottie 1','Robot 36','PD120'],txOpt=n=>mk('option',{value:n,textContent:n+' · '+dauer(Sstv.secs(n))+' min'});
+$('txMode').append(mk('optgroup',{label:'Häufig benutzt'},...TX_FIRST.map(txOpt)),mk('optgroup',{label:'Weitere'},...Object.keys(Sstv.M).filter(n=>!TX_FIRST.includes(n)).map(txOpt)));$('txMode').value=store('svMode')||'Martin 1';if(!$('txMode').value)$('txMode').value='Martin 1';
+const TPL={cq:()=>['CQ SSTV',[me.call,me.grid].filter(Boolean).join('  ')],ans:()=>[($('dxCall').value||'…')+' de '+(me.call||'…'),'RSV '+($('dxRst').value||'595')],ende:()=>['73 '+$('dxCall').value,'TNX QSO  de '+(me.call||'…')],leer:()=>['',me.call]};
+function useTpl(k){ed.tpl=k;const[a,b]=TPL[k]();$('edTop').value=a.trim();$('edBot').value=b.trim();for(const t of document.querySelectorAll('#tpls button'))t.setAttribute('aria-pressed',t.dataset.t===k);drawEd()}
+for(const t of document.querySelectorAll('#tpls button'))t.onclick=()=>useTpl(t.dataset.t);
+const refreshTpl=()=>{if(ed.tpl)useTpl(ed.tpl);else drawEd()};
+for(const i of['edTop','edBot'])$(i).oninput=()=>{ed.tpl='';for(const t of document.querySelectorAll('#tpls button'))t.setAttribute('aria-pressed',false);drawEd()};
+for(const i of['dxCall','dxRst'])$(i).oninput=()=>{$(i).value=$(i).value.toUpperCase();refreshTpl()};
+$('edCol').onchange=()=>drawEd();$('txMode').onchange=()=>{store('svMode',$('txMode').value);drawEd();draw()};
+/* Ohne eigenes Foto: ruhiger Farbverlauf mit Farbbalken */
+function backdrop(q,w,h){const g=q.createLinearGradient(0,0,0,h);g.addColorStop(0,'#123a6b');g.addColorStop(.55,'#4b7fa8');g.addColorStop(.8,'#e8a25c');g.addColorStop(1,'#7a3b2a');q.fillStyle=g;q.fillRect(0,0,w,h);
+  const C=['#fff','#ff0','#0ff','#0f0','#f0f','#f00','#00f','#000'],b=w*.6/8;C.forEach((c,i)=>{q.fillStyle=c;q.fillRect(w*.2+i*b,h*.42,b+1,h*.16)})}
+function label(q,t,y,w,h,col){if(!t)return;let s=h*.15;const f=()=>{q.font=`800 ${s}px system-ui,sans-serif`};f();const m=q.measureText(t).width;if(m>w*.94){s*=w*.94/m;f()}
+  q.textAlign='center';q.textBaseline='middle';q.lineJoin='round';q.lineWidth=Math.max(3,s*.2);q.strokeStyle=col==='#000000'?'#ffffff':'#000000';q.strokeText(t,w/2,y);q.fillStyle=col;q.fillText(t,w/2,y)}
+function drawEd(){if(tx.on)return;const m=Sstv.M[$('txMode').value],c=$('edPic'),w=c.width=m.W,h=c.height=m.H,q=c.getContext('2d',{willReadFrequently:true});q.imageSmoothingQuality='high';
+  if(ed.img){const s=Math.max(w/ed.img.width,h/ed.img.height)*ed.z,a=ed.img.width*s,b=ed.img.height*s;q.fillStyle='#000';q.fillRect(0,0,w,h);q.drawImage(ed.img,(w-a)*ed.x,(h-b)*ed.y,a,b)}else backdrop(q,w,h);
+  if(ed.inset){const a=w*.44,b=a*ed.inset.height/ed.inset.width,x=w*.52,y=h*.5-b/2;q.fillStyle='#fff';q.fillRect(x-3,y-3,a+6,b+6);q.drawImage(ed.inset,x,y,a,b)}
+  label(q,$('edTop').value.trim(),h*.13,w,h,$('edCol').value);label(q,$('edBot').value.trim(),h*.88,w,h,$('edCol').value);
+  $('edZoom').disabled=$('edClear').disabled=!ed.img;$('edNoIn').hidden=!ed.inset}
+async function loadImg(blob){if(!blob)return;if(tx.on)return say('Während des Sendens lässt sich das Bild nicht ändern.');try{const b=await createImageBitmap(blob);ed.img?.close();Object.assign(ed,{img:b,z:1,x:.5,y:.5});$('edZoom').value=1;say('');drawEd()}catch{say('Dieses Bild kann Chrome nicht lesen. Nimm ein JPG oder PNG.')}}
+$('edFile').onchange=()=>{loadImg($('edFile').files[0]);$('edFile').value=''};$('edOpen').onclick=()=>$('edFile').click();
+$('edClear').onclick=()=>{ed.img?.close();ed.img=null;drawEd()};$('edNoIn').onclick=()=>{ed.inset?.close();ed.inset=null;drawEd()};$('edZoom').oninput=()=>{ed.z=+$('edZoom').value;drawEd()};
+const box=$('edBox');box.ondragover=e=>{e.preventDefault();box.classList.add('drop')};box.ondragleave=()=>box.classList.remove('drop');box.ondrop=e=>{e.preventDefault();box.classList.remove('drop');loadImg(e.dataTransfer.files[0])};
+addEventListener('paste',e=>{const f=[...e.clipboardData.items].find(i=>i.type.startsWith('image/'));if(f){e.preventDefault();loadImg(f.getAsFile())}});
+/* Ausschnitt verschieben: mit der Maus ziehen oder mit den Pfeiltasten */
+function shift(dx,dy){if(!ed.img||tx.on)return;const c=$('edPic'),s=Math.max(c.width/ed.img.width,c.height/ed.img.height)*ed.z,a=ed.img.width*s-c.width,b=ed.img.height*s-c.height,k=v=>Math.max(0,Math.min(1,v));if(a>1)ed.x=k(ed.x-dx/a);if(b>1)ed.y=k(ed.y-dy/b);drawEd()}
+let drag=null;$('edPic').onpointerdown=e=>{if(!ed.img)return;drag=[e.clientX,e.clientY];$('edPic').setPointerCapture(e.pointerId)};$('edPic').onpointermove=e=>{if(!drag)return;const k=$('edPic').width/$('edPic').getBoundingClientRect().width;shift((e.clientX-drag[0])*k,(e.clientY-drag[1])*k);drag=[e.clientX,e.clientY]};$('edPic').onpointerup=$('edPic').onpointercancel=()=>{drag=null};
+$('edPic').onkeydown=e=>{const d={ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,-8],ArrowDown:[0,8]}[e.key];if(d&&ed.img){e.preventDefault();shift(...d)}};
+async function reply(x){if(tx.on)return say('Während des Sendens lässt sich das Bild nicht ändern.');ed.inset?.close();ed.inset=await createImageBitmap(x.blob);$('txMode').value=x.n;store('svMode',x.n);useTpl('ans');say(x.n+' gewählt, wie beim empfangenen Bild. Trage das Rufzeichen der Gegenstation ein.');$('edBox').scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});$('dxCall').focus({preventScroll:true});draw()}
+$('edSave').onclick=()=>$('edPic').toBlob(b=>save(b,picName('gesendet',clk())),'image/png');
+
+/* ---------- Frequenz und Betriebsart ---------- */
+$('ftBand').append(...QALL.map(([k,,n])=>mk('option',{value:k,textContent:`${n.replace(/(\d)(c?m)$/,'$1 $2')}  ${mhz(k*1000)}${n==='ISS'?', nur Empfang':''}`})));$('ftBand').value=store('svBand')||14230;if(!$('ftBand').value)$('ftBand').value=14230;
+const bandDisarm=()=>{if($('arm').checked){disarm();say('Band gewechselt. Setze „Senden freigeben“ neu, wenn du hier senden willst.')}};
+const wide=()=>rigInfo(rigName)?.sh??18;
+/* Passende DATA-Betriebsart: aus der Sprechbetriebsart abgeleitet, FM nur oberhalb von 29 MHz */
+const fitMode=(hz,m)=>{m=isData(m)?m:{1:'8',2:'C',4:'A',B:'A'}[m];const hf=hz<1e7?'8':'C';return m==='A'&&hz<29e6?hf:m||(hz>=144e6?'A':hf)};
+function putMode(m){put('MD0','MD0'+m+';','MD0;',m);if(m==='A'){if(rigName==='FTX-1')put('SQ0','SQ0000;','SQ0;',0)}else put('SH0','SH00'+pad(wide(),2)+';','SH0;',wide())}
+async function tuneTo(hz,m){const L=link;if(!L)return say('Verbinde zuerst das Funkgerät.');if(tx.on)stopTx('Frequenz gewechselt, Senden gestoppt.');if(bandOf(hz)!==bandOf(freq(0)))bandDisarm();
+  await keepSnap();if(link!==L)return;if(st.FT==='1')put('FT','FT0;','FT;','0');if(st.ST==='1')put('ST','ST0;','ST;','0');talk=null;setFreq(0,hz);putMode(m);ear(false)}
+$('ftBand').onchange=()=>{store('svBand',+$('ftBand').value);rigPlan();const[k,m]=qrg();if(link)tuneTo(k*1000,m);draw()};
+$('bandGo').onclick=()=>{const[k,m]=qrg();tuneTo(k*1000,m)};
+$('fForm').onsubmit=e=>{e.preventDefault();const f=parseFreq($('fIn').value);if(Number.isNaN(f))return say('Bitte eine Frequenz wie 14,233 eingeben.');if(!link)return say('Verbinde zuerst das Funkgerät.');$('fIn').value='';if(tx.on)stopTx('Frequenz gewechselt, Senden gestoppt.');if(bandOf(f)===bandOf(freq(0)))setFreq(0,f);else tuneTo(f,fitMode(f,QALL.find(q=>bandOf(q[0]*1000)===bandOf(f))?.[1]))};
+for(const[i,d]of[['fDn',-1000],['fUp',1000]])$(i).onclick=()=>{if(!link||!freq(0))return;if(tx.on)stopTx('Frequenz gewechselt, Senden gestoppt.');setFreq(0,freq(0)+d)};
+S.push(()=>{const f=freq(0),b=link&&f?bandOf(f)||'?':'';if(b!==bandNow){const first=!bandNow;bandNow=b;if(b){loadLvl();const q=QALL.find(q=>bandOf(q[0]*1000)===b);if(q&&bandOf(qrg()[0]*1000)!==b){$('ftBand').value=q[0];rigPlan()}if(!first){if(tx.on)stopTx('Band gewechselt, Senden gestoppt.');bandDisarm()}}}
+  $('fNow').textContent=f?mhz(f):'–';$('fMode').textContent=f?(MODES[mode(0)]||''):'';const no=!link||!f;for(const i of['bandGo','fDn','fUp','fIn','fSet'])$(i).disabled=no;$('fHint').textContent=!no&&mode(0)&&!isData(mode(0))?RN('Das FTX-1 steht auf '+MODES[mode(0)]+'. „Einstellen“ wechselt auf Frequenz und Betriebsart für SSTV.'):''});
+
+/* ---------- Senden ---------- */
+const tx={on:false,prep:false,t0:0,dur:0,name:'',sure:0,why:''};let outCtx=null,txGain=null;
+const say=t=>{$('txInfo').textContent=RN(t)};
+/* Vor dem Senden frisch vom Gerät lesen: Frequenz im Amateurband, Betriebsart DATA, Senden auf MAIN, kein Split. Rückgabe: '' oder der Grund, nicht zu senden. */
+async function rigCheck(){const L=link,read=async()=>{for(const k of['FA','MD0','FT','ST'])delete hold[k];const r=await Promise.all(['FA;','MD0;','FT;','ST;'].map(ask));return link===L&&r.every(x=>x==='ok')};
+  if(!L)return'Das Funkgerät ist nicht verbunden.';if(!await read())return'Das FTX-1 antwortet nicht, deshalb wird nicht gesendet.';
+  const f=freq(0),x=f/1e6,m=fitMode(f,mode(0)),[lo,hi]={8:[.0025,0],C:[0,.0025],A:[.008,.008]}[m];if(x>=10.1&&x<=10.15)return'Auf 30 m ist SSTV zu breit und nicht erlaubt, deshalb wird nicht gesendet.';if(!Object.values(SWB).some(b=>x-lo>=b[0]&&x+hi<=b[1]))return mhz(f)+' liegt nicht in einem Amateurfunkband, deshalb wird nicht gesendet.';
+  if(x>=145.79&&x<146||x>=435&&x<438||x>=29.3&&x<29.51)return'Hier ist der Bereich für Satelliten und die ISS, deshalb sendet die App hier nicht.';
+  const good=()=>mode(0)===m&&st.FT!=='1'&&st.ST!=='1';if(good())return'';
+  await keepSnap();if(link!==L)return'Das Funkgerät ist nicht verbunden.';if(st.FT==='1')put('FT','FT0;','FT;','0');if(st.ST==='1')put('ST','ST0;','ST;','0');if(mode(0)!==m)putMode(m);talk=null;
+  return await read()&&good()?'':'Das FTX-1 lässt sich nicht auf die Betriebsart für SSTV stellen, deshalb wird nicht gesendet.'}
+async function sendPic(){if(tx.on)return stopTx('Senden gestoppt.');const L=link,name=$('txMode').value;
+  if(!me.call){say('Trage zuerst dein Rufzeichen ein.');$('myCall').focus();return}if(!L)return say('Zum Senden muss das Funkgerät verbunden sein.');if(!$('arm').checked)return say('Setze zuerst das Häkchen bei „Senden freigeben“.');
+  if(!$('ftOut').value)return say('Wähle unter „Senden an“ den USB-Ausgang des FTX-1.');
+  const why=sv&&Sstv.count(sv.g)>8?'Es kommt gerade ein Bild herein.':!($('edTop').value+' '+$('edBot').value).toUpperCase().includes(me.call)?'Dein Rufzeichen steht nicht im Bild.':'';
+  if(why&&!(tx.why===why&&clk()<tx.sure)){tx.why=why;tx.sure=clk()+8000;return say(why+' Klicke noch einmal, wenn du trotzdem senden willst.')}tx.sure=0;
+  Object.assign(tx,{on:true,prep:true,name,dur:Sstv.secs(name)});say('Sendung wird vorbereitet …');draw();const off=t=>{tx.on=tx.prep=false;say(t);draw();drawEd()};
+  try{await openOut()}catch(x){return off('Der Sendeton lässt sich nicht ausgeben: '+x.message)}
+  const bad=await rigCheck();if(!tx.on)return;if(bad)return off(bad);await sleep(30);
+  const c=$('edPic'),D=c.getContext('2d').getImageData(0,0,c.width,c.height).data,cw=c.width,ch=c.height,w=Sstv.signal(48000,name,(x,y)=>{const p=(Math.min(ch-1,Math.floor(y*ch))*cw+Math.min(cw-1,Math.floor(x*cw)))*4;return[D[p],D[p+1],D[p+2]]});
+  await sleep(0);if(!tx.on)return;if(!$('arm').checked||link!==L||keyed)return off('Senden abgebrochen.');
+  for(let i=0;i<w.length;i++)w[i]/=.3;const buf=outCtx.createBuffer(1,w.length+4800,48000);buf.copyToChannel(w,0);const src=outCtx.createBufferSource(),g=outCtx.createGain();src.buffer=buf;g.gain.value=$('ftLvl').value/100;src.connect(g).connect(outCtx.destination);
+  rx?.stop();for(const k of['RM4','RM5','RM6','RI'])delete st[k];keyed='bild';txSrc=src;txGain=g;send('TX1;');tx.prep=false;tx.f=freq(0);tx.t0=clk()+250;src.start(outCtx.currentTime+.25);al.t=clk()+1500;
+  tx.end=clk()+buf.duration*1000+2000;pttTimer=setTimeout(()=>stopTx('Senden nach Zeitlimit beendet.'),buf.duration*1000+2000);
+  src.onended=()=>{if(txSrc!==src)return;txSrc=null;release();tx.on=false;$('edProg').style.height='0';say('Bild gesendet, '+utc(clk())+' UTC.');draw();drawEd()};say('');draw()}
+function stopTx(t){if(keyed)release();const was=tx.on;tx.on=tx.prep=false;$('edProg').style.height='0';say(t);draw();if(was)drawEd()}
+$('txGo').onclick=sendPic;$('arm').onchange=()=>{if(!$('arm').checked&&tx.on)stopTx('Senden gestoppt.');else say('');draw()};
+/* Takt aus einem Worker, damit er auch im Hintergrund-Tab läuft */
+blobWorker('setInterval(()=>postMessage(0),100)').onmessage=()=>{const now=clk();if(!tx.on)return;if(!keyed){if(!tx.prep)stopTx('Senden abgebrochen.');return}
+  if(st.RI==='1'){stopTx('Senden gestoppt: Das FTX-1 meldet zu hohes SWR.');note('Das FTX-1 meldet zu hohes SWR. Prüfe Antenne, Kabel und Tuner, bevor du wieder sendest.');return}if(now>tx.end)return stopTx('Senden nach Zeitlimit beendet.');if(Math.abs(freq(0)-tx.f)>500)return stopTx('Frequenz gewechselt, Senden gestoppt.');autoLevel(now);
+  const p=Math.max(0,Math.min(1,(now-tx.t0)/1000/tx.dur));$('edProg').style.height=p*100+'%';say(`${tx.name} wird gesendet, noch ${dauer(tx.dur*(1-p))}`)};
+async function openOut(){if(!outCtx)outCtx=new AudioContext({sampleRate:48000});const id=$('ftOut').value==='default'?'':$('ftOut').value;if(outCtx.sinkId!==undefined&&outCtx.sinkId!==id)await outCtx.setSinkId(id);else if(outCtx.sinkId===undefined)throw new Error('Dieser Browser kann den Ausgang nicht wählen.');await outCtx.resume()}
+async function listOut(){const info=t=>$('ftOutInfo').textContent=RN(t);let d=[];
+  try{d=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind==='audiooutput'&&x.deviceId&&x.deviceId!=='default')}catch(e){return info('Tonausgänge nicht lesbar: '+e.message)}
+  const old=$('ftOut').value,saved=store('svout'),u=d.find(x=>x.label&&x.label===saved)||d.find(x=>/usb.*(audio|codec)|codec|c-media/i.test(x.label)),sig=JSON.stringify(d.map(x=>[x.deviceId,x.label]));
+  if(sig!==listOut.sig){listOut.sig=sig;$('ftOut').replaceChildren(mk('option',{value:'',textContent:d.length?'Bitte wählen':'Kein Ausgang gefunden'}),...d.map(x=>mk('option',{value:x.deviceId,textContent:x.label||'Ausgang ohne Namen'})),mk('option',{value:'default',textContent:'Standardausgang des Mac'}));$('ftOut').value=old==='default'||d.some(x=>x.deviceId===old)?old:u?u.deviceId:''}
+  else if(!$('ftOut').value&&u)$('ftOut').value=u.deviceId;
+  info($('ftOut').value==='default'?$('ftOutInfo').textContent:$('ftOut').value?'':d.length?'Wähle den Eintrag des FTX-1, meist „USB Audio Device“.':location.protocol==='file:'?`Chrome gibt die Tonausgänge nicht frei. Öffne die App unter „johannesosterberg.github.io/${PROG}“ oder starte sie mit „${PROG} starten.command“.`:'Chrome gibt die Ausgänge erst frei, wenn das Mikrofon erlaubt ist. Klicke auf „Empfang starten“ und wähle „Bei jedem Besuch zulassen“.')}
+$('ftOutGo').onclick=async()=>{let s;$('ftOutGo').disabled=true;listOut.sig='';try{if(!wf)s=await askAudio();await listOut()}catch(e){$('ftOutInfo').textContent='Mikrofonzugriff fehlt, deshalb zeigt Chrome keine Ausgänge ('+e.name+').'}s&&s.getTracks().forEach(t=>t.stop());$('ftOutGo').disabled=false};
+$('ftOut').onchange=()=>{const o=$('ftOut').selectedOptions[0];store('svout',$('ftOut').value?o.textContent:'');$('ftOutInfo').textContent=$('ftOut').value==='default'?'Stelle in den macOS-Einstellungen unter „Ton“ die Ausgabe auf „USB Audio Device“, sonst kommt der Ton aus den Lautsprechern.':'';if(tx.on)stopTx('Tonausgang gewechselt, Senden gestoppt.')};
+if(navigator.mediaDevices)navigator.mediaDevices.addEventListener('devicechange',()=>{if(wf)listOut()});
+
+
+/* ---------- Mein Rufzeichen ---------- */
+for(const[id,k]of[['myCall','call'],['myGrid','grid']]){$(id).value=me[k];$(id).oninput=()=>{me[k]=$(id).value.trim().toUpperCase().slice(0,k==='grid'?4:11);store('ft8me',me);refreshTpl()};$(id).onchange=()=>$(id).value=me[k]}
+/* Locator aus dem Standort. Gespeichert wird nur das vierstellige Feld, nicht die Koordinaten. */
+const locator=(lat,lon)=>{const x=Math.min(359.999,Math.max(0,lon+180)),y=Math.min(179.999,Math.max(0,lat+90)),L=n=>String.fromCharCode(65+n);return L(Math.floor(x/20))+L(Math.floor(y/10))+Math.floor(x%20/2)+Math.floor(y%10)};
+$('gridGo').onclick=()=>{const b=$('gridGo'),say=t=>$('gridInfo').textContent=t;if(!navigator.geolocation)return say('Dieser Browser kann den Standort nicht ermitteln.');b.disabled=true;say('Standort wird ermittelt …');
+  navigator.geolocation.getCurrentPosition(p=>{b.disabled=false;const g=locator(p.coords.latitude,p.coords.longitude);if(g===me.grid)return say('Dein Feld '+g+' stimmt schon.');$('myGrid').value=g;$('myGrid').oninput();say('Dein Feld ist '+g+'.')},
+    e=>{b.disabled=false;say(e.code===1?'Der Standort ist nicht freigegeben. Erlaube ihn in Chrome für diese Seite und in den macOS-Einstellungen unter „Datenschutz & Sicherheit“, „Ortungsdienste“ für Google Chrome.':'Der Standort war nicht zu ermitteln. Prüfe, ob WLAN und Ortungsdienste an sind, oder trag das Feld von Hand ein.')},{timeout:15000,maximumAge:600000})};
+
+/* --- Pegelautomatik ---
+   Regelt nur während ohnehin laufender Sendungen, nicht in FM (dort bleibt die Leistung gleich, egal wie laut der Ton ist): Ton erhöhen, solange PO noch steigt und ALC ruhig bleibt,
+   bei ALC-Ausschlag zurücknehmen. Rohwerte 0-255. Der gefundene Pegel wird je Band gemerkt. */
+const ALC_OK=8,ALC_MAX=20,al={t:0,done:false,cap:0,p:null,v:0,dead:0};
+const lvls=store('svlvls')||{};
+const autoSay=t=>$('ftAutoInfo').textContent=RN(t);
+const lvlOut=()=>$('ftLvlOut').textContent=String(+$('ftLvl').value).replace('.',',')+' %';
+function applyLvl(v){$('ftLvl').value=Math.max(.5,Math.min(100,Math.round(v*2)/2));lvlOut();if(txGain&&txSrc)txGain.gain.setTargetAtTime($('ftLvl').value/100,outCtx.currentTime,.03)}
+function autoReset(){Object.assign(al,{done:false,cap:0,p:null,dead:0});autoSay(fm()?'In FM stellst du den Ton von Hand ein: so laut, dass das Bild bei der Gegenstation sauber ankommt, aber nicht verzerrt.':$('ftAuto').checked?'Pegelt sich bei der nächsten Sendung ein.':'Von Hand: so hoch, dass „Sendet“ ausschlägt, aber ALC kaum.')}
+const lvlKey=()=>(rigName==='FTX-1'?'':rigName+' ')+bandNow+(fm()?' FM':'');
+function keepLvl(){if(bandNow){lvls[lvlKey()]=+$('ftLvl').value;store('svlvls',lvls)}}
+function loadLvl(){applyLvl(lvls[lvlKey()]||20);autoReset()}
+function autoLevel(now){if(fm()||!$('ftAuto').checked||now<al.t)return;const a=st.RM4,p=st.RM5,v=+$('ftLvl').value;if(a===undefined||p===undefined)return;al.t=now+800;
+  const fin=t=>{al.done=true;keepLvl();autoSay(t||'Eingepegelt.')};
+  if(a>ALC_MAX){al.cap=v;al.done=false;al.p=null;if(v<=.5)return autoSay('ALC bleibt hoch, obwohl der Ton ganz leise ist. Am FTX-1 USB MOD GAIN senken.');applyLvl(Math.min(v-.5,v*(a>120?.6:.8)));return autoSay('ALC zu hoch, Ton wird leiser.')}
+  if(al.done)return;if(a>ALC_OK)return fin();
+  if(al.p!==null&&p>10&&p<=al.p*1.04){applyLvl(al.v);return fin()}
+  const next=Math.max(v+.5,v*1.3);if(v>=100)return p<=3?(al.dead++,autoSay('Es geht keine Leistung raus. Prüfe „Senden an“ und die SSTV-Einstellungen unter „FTX-1 einrichten“.')):fin('Eingepegelt, Ton steht auf Maximum.');
+  if(al.cap&&next>=al.cap)return fin();al.p=p;al.v=v;applyLvl(next);autoSay('Pegelt ein, Ton wird lauter.')}
+$('ftAuto').checked=store('svauto')!==false;$('ftAuto').onchange=()=>{store('svauto',$('ftAuto').checked);autoReset()};
+$('ftLvl').oninput=()=>{if($('ftAuto').checked){$('ftAuto').checked=false;store('svauto',false);autoReset()}applyLvl(+$('ftLvl').value)};
+$('ftLvl').onchange=keepLvl;$('pwF').addEventListener('input',autoReset);$('ftOut').addEventListener('change',autoReset);lvlOut();autoReset();
+
+S.push(()=>{const f=fm();if(f!==autoReset.f){autoReset.f=f;if(bandNow)loadLvl();else autoReset()}});
+
+/* ---------- Einrichten, Stand merken ---------- */
+const SNAP=[['FA','FA;'],['MD0','MD0;'],['SH0','SH0;'],['EX010413','EX010413;'],['EX010415','EX010415;'],['RL0','RL0;'],['NL0','NL0;'],['BC0','BC0;'],['FT','FT;'],['ST','ST;'],['SQ0','SQ0;']];
+let snap=store('svsnap'),talk=null; /* talk: nur kurz zum Sprechen umgeschaltet, dann bleibt der gemerkte Stand */
+/* Merkt sich den Stand vor SSTV. Steht schon eine DATA-Betriebsart an, bleibt ein vorhandener Stand erhalten. */
+async function keepSnap(){const L=link;if(!L||isData(st.MD0)||talk===L)return;
+  for(const[,q]of snapOf(rigName))sets.set('SNAP'+q,{set:'',read:q});await sleep(30);for(let i=0;i<120&&link===L&&sets.size;i++)await sleep(50);await sleep(250);if(link!==L)return;
+  const o={rig:rigName};for(const[k]of snapOf(rigName))if(st[k]!==undefined)o[k]=st[k];if(o.FA&&o.MD0){snap=o;store('svsnap',o)}draw()}
+const fmtSet=(k,v)=>k==='SH0'?'SH00'+pad(v,2):k==='RL0'?'RL0'+pad(v,2):k==='NL0'||k==='SQ0'?k+pad(v,3):k+v;
+/* Einrichtung: Setzen, zurücklesen, Ergebnis je Punkt anzeigen */
+const SETUP=[['Betriebsart DATA-U','MD0C;','MD0;',()=>st.MD0==='C'],['Bandbreite 3000 Hz','SH0018;','SH0;',()=>st.SH0===18],['Sendeton kommt von USB (MOD SOURCE)','EX0104131;','EX010413;',()=>st.EX010413==='1'],
+  ['PTT nur per CAT, nicht über RTS/DTR (RPTT SELECT)','EX0104150;','EX010415;',()=>st.EX010415==='0'],['Rauschminderung aus','RL000;','RL0;',()=>st.RL0===0],['Noise Blanker aus','NL0000;','NL0;',()=>st.NL0===0],['Auto-Notch aus','BC00;','BC0;',()=>st.BC0==='0'],['Senden auf MAIN','FT0;','FT;',()=>st.FT==='0'],['Split aus','ST0;','ST;',()=>st.ST==='0']];
+/* Betriebsart hängt von der gewählten Frequenz ab. In FM gibt es keine einstellbare Bandbreite, dafür muss die Rauschsperre offen sein. */
+function setupNow(){const m=qrg()[1];SETUP[0]=['Betriebsart '+MODES[m],'MD0'+m+';','MD0;',()=>st.MD0===m];let L=setupOf(rigName);if(m==='A'){L=L.filter(x=>!x[1].startsWith('SH'));if(rigName==='FTX-1')L=[...L,['Rauschsperre offen','SQ0000;','SQ0;',()=>st.SQ0===0]]}return L}
+$('ftSet').onclick=async()=>{if(!link){$('ftCheck').replaceChildren(mk('li',{className:'bad',textContent:'Verbinde zuerst das Funkgerät.'}));return}
+  if(tx.on)stopTx('Senden für die Einrichtung gestoppt.');const L=link,SET=setupNow();$('ftSet').disabled=true;await keepSnap();if(link!==L){$('ftSet').disabled=false;return}$('ftCheck').replaceChildren(mk('li',{textContent:'Wird übertragen …'}));setFreq(0,$('ftBand').value*1000);
+  for(const[,a,q]of SET){delete hold[q.slice(0,-1)];delete st[q.slice(0,-1)];put('SETUP'+q,a,q)}
+  for(let i=0;i<120&&link===L&&(sets.size||pending&&pending.set);i++)await sleep(100);await sleep(300);$('ftSet').disabled=false;if(link!==L)return $('ftCheck').replaceChildren();
+  $('ftCheck').replaceChildren(...SET.map(([n,,,ok])=>mk('li',{className:ok()?'good':'bad',textContent:(ok()?'✓ ':'✗ ')+n+(ok()?'':': bitte am Gerät einstellen')})))};
+/* Geräteauswahl: zeigt schon vor dem Verbinden, was eingestellt wird. Beim Verbinden erkennt die App das Gerät selbst. */
+function rigPlan(){if(rigName===OFFEN)return $('ftCheck').replaceChildren(mk('li',{className:'plan',textContent:'Wähle oben dein Funkgerät, dann steht hier, was der Knopf einstellt.'}));$('ftCheck').replaceChildren(mk('li',{className:'plan',textContent:'Diese Punkte stellt der Knopf ein:'}),...setupNow().map(x=>mk('li',{textContent:'• '+x[0]})))}
+/* QMX und QMX+ fehlen in dieser App: Sie messen die Tonhöhe und senden sie als Träger. Ob das bei den schnell wechselnden Tönen eines Bildes klappt, ist nicht geklärt. */
+delete KENWOOD.QMX;RIGS.splice(RIGS.findIndex(r=>r.n==='QMX'),1);
+rigListe();
+$('rigSel').onchange=()=>{note('');keepRig($('rigSel').value);if($('ftHelp').hidden)$('ftHelpGo').onclick()};S.push(()=>{$('rigSel').disabled=!!link||$('connect').disabled});
+$('ftHelpGo').onclick=()=>{const h=$('ftHelp').hidden=!$('ftHelp').hidden;$('ftHelpGo').setAttribute('aria-expanded',!h);$('ftHelpGo').classList.toggle('on',!h)};
+$('qBack').onclick=async()=>{const L=link,o=snap;if(!L||!o)return;stopTx('');ear('1245'.includes(o.MD0));
+  const keys=snapOf(rigName).filter(([k])=>o[k]!==undefined&&!(k==='SH0'&&!widths(o.MD0)));for(const[k,q]of keys){delete hold[k];put('B'+k,fmtSet(k,o[k])+';',q)}
+  if(!await idle(L))return;const bad=keys.filter(([k])=>st[k]!==o[k]).map(([k])=>k);if(!bad.length){snap=null;store('svsnap',null)}
+  $('qInfo').textContent=bad.length?'Nicht übernommen: '+bad.join(', ')+'. Bitte am Gerät prüfen.':`Wiederhergestellt: ${fmt(+o.FA)} MHz, ${MODES[o.MD0]||''}.`;draw()};
+S.push(()=>{$('qBack').disabled=!link||!snap||(snap.rig||'FTX-1')!==rigName;$('qBack').title=snap?`${fmt(+snap.FA)} MHz, ${MODES[snap.MD0]||''}`:''});
+/* --- Wach halten: solange empfangen wird und die Seite sichtbar ist. Lehnt der Browser ab, neuer Versuch nach 30 s. --- */
+let wake=null,wakeT=0;
+async function keepAwake(){const want=!!wf&&$('wakeOn').checked&&!document.hidden;if(!navigator.wakeLock||want===!!wake||performance.now()<wakeT)return;wakeT=performance.now()+30000;
+  try{if(want){const w=await navigator.wakeLock.request('screen');w.onrelease=()=>{if(wake===w)wake=null};wake=w}else{const w=wake;wake=null;await w.release()}wakeT=0}catch{}}
+setInterval(keepAwake,1000);
+$('wakeOn').checked=store('svwake')??true;$('wakeOn').onchange=()=>store('svwake',$('wakeOn').checked);
+/* ---------- Lautsprecher am Funkgerät ----------
+   Beim Verbinden wird er stummgeschaltet, zum Dekodieren braucht es ihn nicht (USB hat einen eigenen Pegel).
+   volBack: Stand beim Verbinden, kommt beim Trennen zurück, falls noch stumm. */
+let volFor=null,volBack=0,volLast=+store('vol')||0;
+const volSet=v=>{if(v>=12){volLast=v;store('vol',v)}put('AG0','AG0'+pad(v,3)+';','AG0;',v)},ear=on=>{if(link&&st.AG0!==undefined&&(st.AG0>0)!==on)volSet(on?volLast||40:0)};
+S.push(()=>{if(!link)volFor=null;else if(volFor!==link&&st.AG0!==undefined){volFor=link;volBack=st.AG0;if(volBack>0){if(!volLast&&volBack>=12)volLast=volBack;setTimeout(()=>ear(false))}}
+  const no=!link||st.AG0===undefined,v=st.AG0||0;$('vol').disabled=$('earGo').disabled=no;$('vol').value=v;$('earGo').textContent=v>0?'Lautsprecher: an':'Lautsprecher: aus';$('earGo').setAttribute('aria-pressed',v>0)});
+$('vol').oninput=()=>volSet(+$('vol').value);$('earGo').onclick=()=>ear(!(st.AG0>0));
+/* ---------- Display am Funkgerät ----------
+   Dunkel: nur die Helligkeit des Bildschirms auf 0 (CAT-Befehl DA), Kontrast und LEDs bleiben. Einen Befehl zum Abschalten gibt es nicht.
+   Der vorige Wert liegt im Browser und kommt beim zweiten Klick oder beim Trennen zurück, auch wenn die Seite zwischendurch geschlossen war. */
+let dimFor=null;
+const dimOf=()=>st.DA===undefined?NaN:+(st.DA.length===3?st.DA:st.DA.slice(4,6)),dimCmd=b=>st.DA.length===3?pad(b,3):st.DA.slice(0,4)+pad(b,2)+st.DA.slice(6),
+  dimOld=()=>{const o=store('dim');return o&&o.rig===rigName?o.b:0},dimBack=()=>dimOf()===0&&dimOld()?'DA'+dimCmd(dimOld())+';':'';
+S.push(()=>{if(!link)dimFor=null;else if(everOk&&dimFor!==link){const L=dimFor=link;setTimeout(async()=>{if(link===L&&await ask('DA;')==='ok'&&dimOf()>0)store('dim',null)})}
+  const d=dimOf()===0;$('dimGo').disabled=!link||st.DA===undefined;$('dimGo').textContent=d?'Display hell':'Display dunkel';$('dimGo').setAttribute('aria-pressed',d)});
+$('dimGo').onclick=async()=>{const L=link;if(!L||await ask('DA;')!=='ok'||link!==L)return;const b=dimOf();let n=0;if(b>0)store('dim',{rig:rigName,b});else n=dimOld()||(st.DA.length===3?128:10);const v=dimCmd(n);put('DA','DA'+v+';','DA;',v)};
+addEventListener('pagehide',()=>{if(link&&dimBack())link.write(dimBack()).catch(()=>{})});
+async function tap(ctx,node,mute){
+  try{const u=URL.createObjectURL(new Blob(["registerProcessor('tap',class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1024);this.n=0}process(i){const c=i[0][0];if(c)for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===1024){this.port.postMessage(this.b);this.b=new Float32Array(1024);this.n=0}}return true}})"],{type:'text/javascript'}));
+    await ctx.audioWorklet.addModule(u);const n=new AudioWorkletNode(ctx,'tap',{channelCount:1,channelCountMode:'explicit'});n.port.onmessage=e=>capture(e.data);node.connect(n).connect(mute)}
+  catch{const n=ctx.createScriptProcessor(1024,1,1);n.onaudioprocess=e=>capture(e.inputBuffer.getChannelData(0));node.connect(n).connect(mute);ctx.keep=n}}
+/* ---------- Schnellwahl ---------- */
+$('qTalk').onclick=async()=>{const L=link;if(!L)return;stopTx('');talk=L;const m={8:'1',C:'2',A:'4'}[st.MD0];if(m)put('MD0','MD0'+m+';','MD0;',m);if(m&&m!=='4')put('SH0','SH00'+pad(rigInfo(rigName)?.ssb||0,2)+';','SH0;');ear(true);if(await idle(L))$('qInfo').textContent='Sprechen auf '+mhz(freq(0))+', '+(MODES[mode(0)]||'')+'. Benutze Mikrofon und PTT am Funkgerät.'};
+$('qSstv').onclick=async()=>{const L=link;if(!L)return;const f=freq(0);await tuneTo(f,fitMode(f,st.MD0));if(await idle(L))$('qInfo').textContent='SSTV auf '+mhz(freq(0))+', '+(MODES[mode(0)]||'')+'.'};
+
+/* ---------- Log ---------- */
+$('logGo').onclick=()=>{const call=$('dxCall').value.trim();if(!/^[A-Z0-9/]{3,}$/.test(call)||!/\d/.test(call)){$('logInfo').textContent='Trage zuerst das Rufzeichen der Gegenstation ein.';$('dxCall').focus();return}const t=clk();qsos.unshift({call,rs:$('dxRst').value,rr:$('dxRr').value.trim(),f:freq(0)||qrg()[0]*1000,t0:t,t1:t,my:me.call,mg:me.grid});store('svlog',qsos);$('logInfo').textContent=call+' steht im Log.';$('dxRr').value='';drawLog()};
+function drawLog(){$('ftLog').replaceChildren(...qsos.slice(0,50).map((q,i)=>mk('div',{},`${day(q.t1)} ${utc(q.t1)}  ${q.call}  ${q.rs}/${q.rr||'–'}  ${mhz(q.f)} `,mk('button',{className:'x',textContent:'×',title:q.call+' aus dem Log löschen',ariaLabel:q.call+' aus dem Log löschen',onclick:()=>{qsos.splice(i,1);store('svlog',qsos);drawLog()}}))));$('ftAdif').disabled=!qsos.length;$('ftCount').textContent=qsos.length}
+$('ftAdif').onclick=()=>{const f=(k,v)=>v?`<${k}:${String(v).length}>${v} `:'',D=t=>day(t).replace(/-/g,''),Z=t=>utc(t,1).replace(/:/g,'');
+  save(new Blob(['SSTV im Browser\n<EOH>\n'+qsos.map(q=>f('CALL',q.call)+f('MODE','SSTV')+f('RST_SENT',q.rs)+f('RST_RCVD',q.rr)+f('QSO_DATE',D(q.t0))+f('TIME_ON',Z(q.t0))+f('QSO_DATE_OFF',D(q.t1))+f('TIME_OFF',Z(q.t1))+f('BAND',bandOf(q.f))+f('FREQ',(q.f/1e6).toFixed(6))+f('STATION_CALLSIGN',q.my)+f('MY_GRIDSQUARE',q.mg)+'<EOR>').join('\n')+'\n']),'sstv-log.adi')};
+/* ADIF laden: QSOs aus einer anderen Fassung dieser App oder einem anderen Logprogramm übernehmen. Nur SSTV, und jedes QSO nur einmal: gleiches Rufzeichen, gleiches Band, Beginn höchstens zwei Minuten auseinander. */
+function adifLesen(t){const L=[];if(/<eoh>/i.test(t))t=t.replace(/^[\s\S]*?<eoh>/i,'');
+  for(const r of t.split(/<eor>/i)){const q={},re=/<([a-z_]+):(\d+)(?::[a-z])?>/gi;for(let m;m=re.exec(r);){q[m[1].toUpperCase()]=r.substr(re.lastIndex,+m[2]).trim();re.lastIndex+=+m[2]}if(q.CALL)L.push(q)}return L}
+const adifZeit=(d,z)=>/^\d{8}$/.test(d||'')&&/^\d{4}(\d\d)?$/.test(z||'')?Date.UTC(+d.slice(0,4),d.slice(4,6)-1,+d.slice(6),+z.slice(0,2),+z.slice(2,4),+z.slice(4)||0):NaN;
+function adifLaden(t){let neu=0,da=0,weg=0;const sauber=(s,re)=>(s=String(s||'').toUpperCase(),re.test(s)?s:'');
+  for(const q of adifLesen(t)){const call=sauber(q.CALL,/^(?=.*\d)(?=.*[A-Z])[A-Z\d/]{3,13}$/),t0=adifZeit(q.QSO_DATE,q.TIME_ON),b=(q.BAND||'').toLowerCase(),f=Math.round(q.FREQ*1e6)||1000*(QALL.find(([,,n])=>n===b)?.[0]||0),fertig=adifZeit(q.QSO_DATE_OFF||q.QSO_DATE,q.TIME_OFF);
+    if(!call||!f||Number.isNaN(t0)||(q.SUBMODE||q.MODE||'').toUpperCase()!=='SSTV'){weg++;continue}
+    if(qsos.some(x=>x.call===call&&bandOf(x.f)===bandOf(f)&&Math.abs(x.t0-t0)<=12e4)){da++;continue}
+    qsos.push({call,rs:sauber(q.RST_SENT,/^\d{1,3}$/),rr:sauber(q.RST_RCVD,/^\d{1,3}$/),f,t0,t1:fertig>=t0?fertig:t0,my:sauber(q.STATION_CALLSIGN,/^[A-Z\d/]{3,13}$/),mg:sauber((q.MY_GRIDSQUARE||'').slice(0,4),/^[A-R]{2}\d\d$/)});neu++}
+  if(neu){qsos.sort((a,b)=>b.t1-a.t1);store('svlog',qsos);drawLog()}
+  $('ftLadInfo').textContent=neu+da+weg?[`${neu} QSO übernommen`,da?`${da} schon vorhanden`:'',weg?`${weg} ausgelassen, kein SSTV oder unvollständig`:''].filter(Boolean).join(' · '):'In dieser Datei steht kein QSO im ADIF-Format.'}
+$('ftLad').onclick=()=>$('ftDatei').click();$('ftDatei').onchange=async()=>{const d=$('ftDatei').files[0];$('ftDatei').value='';if(d)adifLaden(await d.text())};
+
+/* ---------- Anzeige ---------- */
+S.push(()=>{const on=!!link;$('edProg').hidden=!tx.on;const b=$('txGo');b.textContent=tx.on?'Senden stoppen':'Bild senden ('+dauer(Sstv.secs($('txMode').value))+' min)';b.classList.toggle('live',tx.on);b.classList.toggle('frei',!tx.on&&$('arm').checked);for(const i of['txMode','edTop','edBot','edCol','edOpen','dxCall','dxRst'])$(i).disabled=tx.on;for(const t of document.querySelectorAll('#tpls button'))t.disabled=tx.on;
+  $('svManGo').disabled=!wf||!!keyed;$('svManGo').textContent=sv?'Bild beenden':'Jetzt starten';$('svManGo').classList.toggle('stop',!!sv);$('qTalk').disabled=$('qSstv').disabled=!on});
+
+/* --- Erklärungen zum Anklicken --- */
+$('mAlc').append(MTR.RM4.el);$('mPo').append(MTR.RM5.el,MTR.RM6.el);
+const TIPS=[
+ [$('wakeOn').parentElement,'Wach halten','Bildschirm und Computer gehen nicht in den Ruhezustand, solange der Empfang läuft und diese Seite sichtbar ist.'],
+ [$('ftBand').parentElement,'Band','Hier treffen sich SSTV-Stationen. Am meisten los ist meist auf 14,230 MHz. Ist sie belegt, weichen viele um 3 kHz nach oben oder unten aus.',1],
+ [$('svMan').parentElement,'Verfahren beim Empfang','Normalerweise erkennt die App das Verfahren selbst, auch wenn sie den Anfang verpasst hat. Nur wenn das nicht klappt, wähle es hier und starte von Hand.',1],
+ [$('txMode').parentElement,'Verfahren','Legt fest, wie lange das Bild dauert und wie fein es wird. In Europa ist Martin 1 üblich, in Amerika Scottie 1. Antworte am besten im selben Verfahren wie die Gegenstation.',1],
+ [$('dxRst').parentElement,'Rapport','RSV: Verständlichkeit 1 bis 5, Signalstärke 1 bis 9, Bildqualität 1 bis 5. 595 heißt alles bestens.',1],
+ [$('arm').parentElement,'Senden freigeben','Ohne dieses Häkchen sendet die App nie. Häkchen weg stoppt eine laufende Sendung sofort. Bei jedem Bandwechsel geht es von selbst aus.'],
+ [$('ftLvl').parentElement,'Tonpegel','Wie laut der SSTV-Ton ins Funkgerät geht. Zu leise: wenig Leistung. Zu laut: verzerrtes Signal, das andere stört.',1],
+ [$('ftAuto').parentElement,'Automatisch einpegeln','Stellt den Tonpegel während deiner Sendungen anhand von Leistung und ALC ein und merkt ihn sich je Band. In FM geht das nicht, dort stellst du ihn von Hand ein.'],
+ [MTR.RM4.el.firstChild,'ALC','Die Übersteuerungsbremse des Funkgeräts. Bei SSTV soll sie kaum ausschlagen, sonst ist der Ton zu laut.'],
+ [$('pwF').querySelector('label'),'Sendeleistung','Die Obergrenze in Watt. SSTV sendet je nach Verfahren bis zu fünf Minuten durch. Nimm deshalb lieber weniger und achte darauf, dass das Funkgerät nicht zu warm wird.',1],
+ [MTR.RM5.el.firstChild,'Sendet','Zeigt, ob wirklich Leistung aus dem Funkgerät kommt. Bleibt der Balken beim Senden leer, prüfe „Senden an“.'],
+ [MTR.RM6.el.firstChild,'SWR','Wie gut die Antenne passt: 1,0 ist ideal, bis 2 gut, über 3 solltest du nicht senden. Der Wert ist ungefähr umgerechnet, genau ist die Anzeige am Funkgerät. Meldet das Gerät ein zu hohes SWR, stoppt die App das Senden.'],
+ [$('wfDev').parentElement,'Empfang von','Hier muss das „USB Audio Device“ stehen, das ist der Ton aus dem Funkgerät.',1],
+ [$('ftOut').parentElement,'Senden an','Auch hier gehört das „USB Audio Device“ hin. Sonst kommt der SSTV-Ton aus den Lautsprechern statt ins Funkgerät.',1],
+ [$('ftCount').parentElement,'Log','„QSO ins Log“ trägt die Gegenstation mit Frequenz und Uhrzeit ein. Das Log bleibt in diesem Browser gespeichert. Mit „ADIF speichern“ nimmst du es in andere Logprogramme mit. „ADIF laden“ übernimmt SSTV-QSOs aus einer Datei, zum Beispiel wenn du den Browser oder den Computer wechselst. Doppelte erkennt die App.'],
+ [$('qTalk').parentElement.previousElementSibling,'Schnellwahl','Zwischen den Bildern wird oft gesprochen. „Sprechen“ wechselt auf derselben Frequenz zu SSB oder FM und schaltet den Lautsprecher ein, „SSTV“ wechselt zurück.']];
+let tipBtn=null;const tip=$('tip'),hideTip=()=>{if(tipBtn){tipBtn.setAttribute('aria-expanded','false');tipBtn=null;tip.hidden=true}};
+for(const[el,name,text,inText]of TIPS){const b=mk('button',{type:'button',className:'q',textContent:'?'});b.setAttribute('aria-label','Erklärung: '+name);b.setAttribute('aria-expanded','false');
+  b.onclick=e=>{e.preventDefault();e.stopPropagation();if(tipBtn===b)return hideTip();hideTip();tipBtn=b;b.setAttribute('aria-expanded','true');tip.replaceChildren(mk('b',{textContent:name}),text);tip.hidden=false;
+    const q=b.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight,x=Math.max(12,Math.min(document.documentElement.clientWidth-w-12,q.left-20)),below=q.bottom+8+h<innerHeight||q.top<h+16;tip.style.left=x+scrollX+'px';tip.style.top=(below?q.bottom+8:q.top-h-8)+scrollY+'px'};
+  if(inText)[...el.childNodes].find(n=>n.nodeType===3&&n.data.trim()).after(b);else el.append(b)}
+addEventListener('click',e=>{if(!tip.contains(e.target))hideTip()});addEventListener('keydown',e=>{if(e.key==='Escape'&&tipBtn){const b=tipBtn;hideTip();b.focus()}});
+if(location.protocol==='file:')note('Bitte öffne die App unter „johannesosterberg.github.io/WebCATSSTV“ oder starte sie mit „WebCATSSTV starten.command“. Nur dann merkt sich Chrome die Mikrofon-Erlaubnis, die auch für den Tonausgang nötig ist.');
+useTpl('cq');drawPics();drawLog();draw();rigPlan();
+/* Ein hier unbekanntes Gerät, das eine der Schwester-Apps gespeichert hat, bleibt gespeichert */
+if(rigInfo(store('rig')))keepRig(store('rig'));else if(store('rig')!=='FTX-1'){myRig=OFFEN;setRig(OFFEN)}else $('rigSel').value='FTX-1';
+L10N.start();
+</script>
+</body>
+</html>
