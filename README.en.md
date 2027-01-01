@@ -14,6 +14,7 @@ SSTV in your browser: receive pictures by radio, design your own and send them. 
 
 - **Receive pictures:** The app recognises the start and the mode by itself and shows the picture line by line. If you tune in late, you still get the rest of the picture.
 - **Straightens slanted pictures** when the clocks of transmitter and receiver do not run at exactly the same speed.
+- **No jumps in the middle of a picture:** in Chrome and Edge the app reads the audio directly at the radio’s own pace. This avoids short gaps that would shift the rest of the picture.
 - **Design your own pictures:** choose a photo, move the crop, add text at the top and bottom. Templates for CQ, reply and 73 fill in the texts.
 - **Reply with one click:** the received picture appears as an inset in yours, and the matching mode is selected.
 - **Modes:** Martin 1 and 2, Scottie 1, 2 and DX, Robot 36 and 72, PD50 to PD290

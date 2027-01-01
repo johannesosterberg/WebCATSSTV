@@ -40,7 +40,7 @@ async function wfStart(id){if(wfBusy)return;wfBusy=true;wfStop();let stream=null
     $('wfDev').replaceChildren(...devs.map((d,i)=>mk('option',{value:d.deviceId,textContent:d.label||'Eingang '+(i+1)})));$('wfDev').value=use;$('wfDev').disabled=false;
     const lab=stream.getAudioTracks()[0].label;if(!/usb|codec|c-media/i.test(lab))note('Der Empfang kommt gerade von „'+(lab||'unbekannter Eingang')+'“, nicht vom FTX-1. Wähle unter „Empfang von“ das „USB Audio Device“.');
     ctx=new AudioContext({sampleRate:12000});const an=ctx.createAnalyser(),mute=ctx.createGain();an.fftSize=4096;an.smoothingTimeConstant=.3;mute.gain.value=0;an.connect(mute).connect(ctx.destination);
-    const input=ctx.createGain();input.connect(an);rx=Sstv.Rx(ctx.sampleRate,svEv);await tap(ctx,input,mute);await listOut();ctx.createMediaStreamSource(stream).connect(input);stream.getAudioTracks()[0].onended=()=>{wfStop();note('Der Audioeingang wurde getrennt.')};
+    const input=ctx.createGain();input.connect(an);rx=Sstv.Rx(ctx.sampleRate,svEv);ctx.sampleRate===12000&&direkt(stream)||await tap(ctx,input,mute);await listOut();ctx.createMediaStreamSource(stream).connect(input);stream.getAudioTracks()[0].onended=()=>{wfStop();note('Der Audioeingang wurde getrennt.')};
     await ctx.resume();
     wf={ctx,stream,an,buf:new Float32Array(an.frequencyBinCount),floor:null};wf.timer=setInterval(wfDraw,60);
     fa.fillStyle='#101213';fa.fillRect(0,0,W,110);$('wfBox').hidden=false;$('wfGo').textContent='Empfang stoppen';$('wfGo').classList.remove('on')}
@@ -230,6 +230,19 @@ async function keepAwake(){const want=!!wf&&$('wakeOn').checked&&!document.hidde
 setInterval(keepAwake,1000);
 $('wakeOn').checked=store('svwake')??true;$('wakeOn').onchange=()=>store('svwake',$('wakeOn').checked);
 /*@@gemeinsam/lautsprecher.js@@*/
+/* Empfang ohne Umweg: liest den Ton im Takt des Funkgeräts und rechnet ihn von 48 auf 12 kHz herunter. Über AudioContext läuft er im Takt des
+   Lautsprechers, dort fügt Chrome ab und zu ein paar Millisekunden Stille ein, und der Rest des Bildes ist seitlich verschoben.
+   Geht es nicht (anderer Browser, andere Abtastrate), kommt false. */
+function direkt(stream){if(!self.MediaStreamTrackProcessor)return false;const t=stream.getAudioTracks()[0];if((t.getSettings().sampleRate??48000)!==48000)return false;
+  let r;try{r=new MediaStreamTrackProcessor({track:t,maxBufferSize:200}).readable.getReader()}catch{return false}
+  const N=41,h=new Float32Array(N);let sum=0;for(let i=0;i<N;i++){const x=i-20;sum+=h[i]=(x?Math.sin(.225*Math.PI*x)/(Math.PI*x):.225)*(.54-.46*Math.cos(Math.PI*i/20))}for(let i=0;i<N;i++)h[i]/=sum; // Tiefpass 5,4 kHz
+  let rest=new Float32Array(N-1),b=new Float32Array(1024),n=0;const teil=(x,i)=>{const f=new Float32Array(x.numberOfFrames);x.copyTo(f,{planeIndex:i,format:'f32-planar'});return f};
+  (async()=>{for(;;){const{value:x,done}=await r.read();if(done)return;if(x.sampleRate!==48000){x.close();throw new Error(x.sampleRate+' Hz')}
+    const p=teil(x,0);if(x.numberOfChannels>1){const q=teil(x,1);for(let i=0;i<p.length;i++)p[i]=(p[i]+q[i])/2}x.close();
+    const a=new Float32Array(rest.length+p.length);a.set(rest);a.set(p,rest.length);let i=0;
+    for(;i+N<=a.length;i+=4){let s=0;for(let j=0;j<N;j++)s+=h[j]*a[i+j];b[n++]=s;if(n===1024){if(wf?.stream===stream)capture(b);b=new Float32Array(1024);n=0}}rest=a.slice(i)}
+  })().catch(e=>{if(wf?.stream!==stream)return;wfStop();note('Der Empfang wurde unterbrochen: '+e.message)});
+  return true}
 async function tap(ctx,node,mute){
   try{const u=URL.createObjectURL(new Blob(["registerProcessor('tap',class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1024);this.n=0}process(i){const c=i[0][0];if(c)for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===1024){this.port.postMessage(this.b);this.b=new Float32Array(1024);this.n=0}}return true}})"],{type:'text/javascript'}));
     await ctx.audioWorklet.addModule(u);const n=new AudioWorkletNode(ctx,'tap',{channelCount:1,channelCountMode:'explicit'});n.port.onmessage=e=>capture(e.data);node.connect(n).connect(mute)}

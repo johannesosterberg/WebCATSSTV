@@ -14,6 +14,7 @@ SSTV im Browser: Bilder über Funk empfangen, selbst gestalten und senden. SSTV 
 
 - **Bilder empfangen:** Die App erkennt Anfang und Verfahren von selbst und zeigt das Bild Zeile für Zeile. Wer zu spät einschaltet, bekommt den Rest des Bildes.
 - **Schräge Bilder richtet sie gerade,** wenn die Uhren von Sender und Empfänger nicht genau gleich laufen.
+- **Kein Verrutschen mitten im Bild:** In Chrome und Edge liest die App den Ton direkt im Takt des Funkgeräts. So entstehen keine kurzen Lücken, die den Rest des Bildes verschieben.
 - **Eigene Bilder gestalten:** Foto wählen, Ausschnitt schieben, Text oben und unten. Vorlagen für CQ, Antwort und 73 füllen die Texte aus.
 - **Antworten mit einem Klick:** Das empfangene Bild kommt klein in dein Bild, das Verfahren stellt sich passend ein.
 - **Verfahren:** Martin 1 und 2, Scottie 1, 2 und DX, Robot 36 und 72, PD50 bis PD290

@@ -119,3 +119,4 @@ Die Anzeige ist nur während des Sendens aktiv. Bleib dabei am Gerät. => The me
 Privates Projekt ohne Verbindung zu den Herstellern. Ohne Gewähr, Senden auf eigene Verantwortung. => Private project, not connected with the manufacturers. No warranty, transmit at your own responsibility.
 Quelltext: => Source code:
 z. B. 14,233 => e.g. 14.233
+Der Empfang wurde unterbrochen: {r} => Reception was interrupted: {r}
